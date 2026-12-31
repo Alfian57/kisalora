@@ -55,6 +55,8 @@
   "zoomOut": "Perkecil",
   "fit": "Muat seluruh linimasa",
   "allTracks": "Tampilkan semua trek",
+  "simpleMode": "Simpel (4 trek)",
+  "proMode": "Pro (11 trek)",
   "lock": "Kunci {track}",
   "unlock": "Buka kunci {track}",
   "hide": "Sembunyikan {track}",

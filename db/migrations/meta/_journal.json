@@ -183,6 +183,13 @@
       "when": 1798636419026,
       "tag": "0025_template_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798702625026,
+      "tag": "0026_credit_recalibration_official_pricing",
+      "breakpoints": true
     }
   ]
 }

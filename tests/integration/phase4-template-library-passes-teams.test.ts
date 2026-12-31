@@ -298,7 +298,7 @@ describe("Phase 4 Integration: TemplateLibrary, Visual Consistency & Team Worksp
       const afterReset = await expireAndReadCredit(tx, creator.account.id, month2Mid);
       const mktAvail = afterReset.grants.filter((g) => g.source === "TOPUP").reduce((s, g) => s + g.available, 0);
       expect(mktAvail).toBe(10_000);
-      expect(afterReset.available).toBe(10_450);
+      expect(afterReset.available).toBe(10_800);
     });
   });
 

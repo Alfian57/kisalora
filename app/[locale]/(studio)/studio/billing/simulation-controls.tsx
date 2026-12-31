@@ -6,7 +6,7 @@ import { StudioPagination } from "@/app/studio-pagination";
 import { getDatabase } from "@/db/client";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
-import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { estimatePlanOutputSummary, formatExportDuration } from "@/modules/plans/pricing-display";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { billingActivity } from "@/modules/billing/service";
@@ -104,6 +104,7 @@ export async function BillingControls({
               : (isId ? "Tim & agensi" : "Studio & teams");
 
       const specs = [
+        { label: isId ? "Estimasi output" : "Est. output", value: estimatePlanOutputSummary(plan.limits.credits, plan.limits.creditPeriod, locale) },
         { label: landing.plans.worlds, value: format.number(plan.limits.universes) },
         { label: landing.plans.characters, value: `${format.number(plan.limits.characters)} ${isId ? "/ dunia" : "/ world"}` },
         { label: landing.plans.storage, value: formatStorage(plan.limits.storageBytes) },

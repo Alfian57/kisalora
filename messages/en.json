@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "title": "Kisalora | AI Video Generator for Long-Form Stories and Series",
-    "description": "Plan long-form videos and series in Kisalora. Generate AI clips scene by scene and reuse character and location references across episodes."
+    "title": "Kisalora | Consistent-Character AI Video Studio for Serial Storytellers",
+    "description": "Lock your recurring cast once on a Master Sheet, preview 4–6 shots on one 7-credit storyboard sheet before spending video credits, and reuse characters, voices, and locations from Episode 1 to Episode 10."
   },
   "notifications": {
     "region": "Notifications",
@@ -99,18 +99,18 @@
   },
   "hero": {
     "loadingVideo": "Loading the opening scene…",
-    "description": "Build a world, create characters, and storyboard your first scene.",
-    "start": "Create your first world",
+    "description": "Lock your characters once, preview 4–6 shots on a single 7-credit storyboard sheet, and keep your series consistent from Episode 1 to Episode 10.",
+    "start": "Start your first series",
     "playVideo": "Play background video",
     "pauseVideo": "Pause background video"
   },
   "landing": {
     "opening": {
-      "label": "AI video generator",
-      "title": "Long-form video <em>and series.</em>",
-      "description": "Create clips scene by scene. Reuse your character and location references from the opening shot to the season finale.",
-      "action": "See the scene",
-      "sample": "Sample clip"
+      "label": "AI series production studio",
+      "title": "Consistent characters <em>across every episode.</em>",
+      "description": "Stop wasting rerolls between shots. Lock character master sheets and voices once, preview scenes image-first before spending video credits, and export clean clips for CapCut, Premiere, or the built-in timeline.",
+      "action": "See the 3-shot example",
+      "sample": "Sample sequence"
     },
     "film": {
       "kicker": "Sample storyboard · Episode 1",
@@ -141,33 +141,33 @@
       }
     },
     "production": {
-      "label": "Production workflow",
-      "title": "From the opening scene to the next episode.",
-      "description": "Storyboard your scenes, generate AI clips, then put them together in your favorite video editor.",
+      "label": "Image-first serial workflow",
+      "title": "From Episode 1 to Episode 10 without resetting your cast.",
+      "description": "Lock character sheets once, approve cheap storyboard sheets before rendering video, then export clean assets to CapCut or finish right inside Kisalora.",
       "steps": [
         {
-          "phase": "Pre-production",
-          "title": "Map out each episode.",
-          "description": "Break your story into scenes and shots. Save character, costume, and location references so you can use them again in later episodes."
+          "phase": "01 · Lock Cast",
+          "title": "Approve one Master Character Sheet.",
+          "description": "Generate or upload a single 2K Master Sheet and voice profile for each recurring character. Reuse the exact same approved references in every future episode."
         },
         {
-          "phase": "Production",
-          "title": "Generate a clip for each shot.",
-          "description": "Start with an approved frame. Choose a model and clip length available on your plan, then check the credit cost before you generate."
+          "phase": "02 · Image-First",
+          "title": "Preview 4–6 shots before spending video credits.",
+          "description": "Generate a 1-image Storyboard Contact Sheet (~7 credits) and test pacing in the 0-credit Animatic player first. Only promote approved frames into Veo 3.1, Wan 2.7, or HappyWan video clips."
         },
         {
-          "phase": "Post-production",
-          "title": "Choose your takes.",
-          "description": "Compare each version with your storyboard. Download your favorite clips and cut them together in a video editor as one long video or a series of episodes."
+          "phase": "03 · Cut & Ship",
+          "title": "Export clean clips or finish on the timeline.",
+          "description": "Download original watermark-free clips, voiceovers, and SRT captions for CapCut or Premiere—or cut and export straight from Kisalora's Simple or Pro 11-track timeline."
         }
       ]
     },
     "subscriptionComparison": {
-      "title": "One subscription for video production.",
-      "description": "Compare Starter with the cost of subscribing to three services for images, video clips, and voiceovers.",
+      "title": "One studio instead of four scattered AI tabs.",
+      "description": "Compare Starter with paying separately for image generation, AI video clips, and voiceovers—without carrying character references between tools.",
       "difference": "{price} less per month than three separate plans",
-      "workspace": "Reuse character and location references when you storyboard the next episode",
-      "sharedCredits": "{total, number} monthly AI credits shared across images, standard video, and voice",
+      "workspace": "Lock character sheets, storyboard image-first, and cut rerolls across every episode",
+      "sharedCredits": "{total, number} monthly AI credits across Vertex AI (Veo 3.1, Nano Banana), Alibaba (Wan 2.7, HappyWan), and ElevenLabs",
       "viewPlans": "See Kisalora plans",
       "separatePlans": "Separate subscriptions",
       "example": "Total for three paid plans",
@@ -179,24 +179,24 @@
     },
     "plans": {
       "label": "Pricing",
-      "title": "Choose a plan for your production.",
-      "preview": "Start storyboarding free with Explorer. Starter, Creator, and Studio offer higher workspace limits and monthly AI credits. Paid plans and optional credit top-ups are billed in USD through Dodo Payments when checkout is enabled.",
+      "title": "Recalibrated credits built for serial creators.",
+      "preview": "Try the full workflow free with Explorer (45 welcome credits: 1 character sheet + 1 storyboard sheet + 1× 4s video preview). Paid plans and optional top-ups are billed in USD via Dodo Payments when checkout is enabled.",
       "checkoutPending": "Explorer is available now; live checkout is pending payment activation.",
-      "previewLabel": "All-in-one SaaS plan",
+      "previewLabel": "All-in-one serial studio",
       "perMonth": "/ month",
       "recommended": "Recommended",
-      "worlds": "Creative worlds",
-      "characters": "Characters per world",
+      "worlds": "Series / projects",
+      "characters": "Characters per series",
       "storage": "Storage",
       "aiCredits": "AI credits",
-      "maxExport": "Maximum MP4 length",
+      "maxExport": "MP4 export",
       "notIncluded": "Not included",
       "basic": "Basic",
       "advanced": "Advanced",
-      "explorer": "Build your first world and storyboard with your own assets.",
-      "starter": "Room for several worlds, standard clips, and MP4 exports.",
-      "creator": "More assets, versions, and continuity checks between scenes.",
-      "studio": "The most room for worlds, storage, and clip exports.",
+      "explorer": "Test the full cast → storyboard → 4s draft clip flow with 45 welcome credits.",
+      "starter": "800 monthly credits for solo creators shipping 2–3 short episodes a month.",
+      "creator": "2,200 monthly credits, advanced continuity, and priority queue for weekly channels.",
+      "studio": "6,200 monthly credits, Veo 3.1 Studio cinema tier, and 10 team seats.",
       "topUpsLabel": "One-time top-ups",
       "topUpsTitle": "Optional AI credit top-up packs",
       "topUpsSubtitle": "Available on all plans including Explorer. One-time USD purchases billed via Dodo Payments—no recurring commitment.",
@@ -220,7 +220,7 @@
         },
         {
           "question": "What can I create for free?",
-          "answer": "With Explorer, you can build one creative world in any genre, design up to 3 characters and 3 locations, upload references, plan storyboards, try AI generation with 30 one-time welcome credits (including a 4-second 720p AI video preview trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, monthly AI credits, more worlds, full reference kits, and AI Auto Caption."
+          "answer": "With Explorer, you can build one series project in any genre, design up to 3 characters and 3 locations, upload your own references, plan storyboards, run the complete AI workflow with 45 one-time welcome credits (enough for a 2K Master Character Sheet, a 4–6 shot Storyboard Contact Sheet, and a 4-second 720p AI draft video trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, 800–6,200 monthly AI credits, more projects, full reference kits, and AI Auto Caption."
         },
         {
           "question": "Can I bring assets from outside Kisalora?",
@@ -253,8 +253,8 @@
       ]
     },
     "start": {
-      "title": "How will your first episode begin?",
-      "description": "Start free with Explorer. Build your world, choose your characters, and storyboard the opening scene."
+      "title": "Ready to ship Episode 1 with a locked cast?",
+      "description": "Start free with Explorer and 45 welcome credits. Lock your lead character, preview your scene on one sheet, and test motion before scaling."
     }
   },
   "auth": {
@@ -2081,15 +2081,15 @@
     }
   },
   "onboardingPage": {
-    "title": "Welcome to Kisalora Studio",
-    "subtitle": "Choose how you want to start. You can switch languages or skip straight to your workspace anytime.",
-    "goalHeading": "What are you creating first?",
-    "goalStoryTitle": "Build a Story & World",
-    "goalStoryDesc": "Craft characters, places, lore, and structured storyboards in one living universe.",
-    "goalVideoTitle": "Direct Short Videos & Series",
-    "goalVideoDesc": "Plan shots, keep visual continuity across scenes, and render ready-to-share MP4s.",
-    "goalCharactersTitle": "Design Original Characters",
-    "goalCharactersDesc": "Develop multi-angle character sheets, personas, and consistent voice profiles.",
+    "title": "Set up your series studio",
+    "subtitle": "Pick your first workflow. You can switch languages or jump straight into Studio anytime.",
+    "goalHeading": "What are you shipping first?",
+    "goalStoryTitle": "Plan a Multi-Episode Story",
+    "goalStoryDesc": "Lock recurring cast references, script scenes, and organize multi-episode continuity.",
+    "goalVideoTitle": "Produce Faceless Shorts & Series",
+    "goalVideoDesc": "Lock characters once, preview 4–6 shots on one sheet, generate clips, and export vertical or widescreen MP4s.",
+    "goalCharactersTitle": "Lock a Character Reference Sheet",
+    "goalCharactersDesc": "Build 2K Master Character Sheets, accessories flats, and consistent voices ready for every episode.",
     "continueButton": "Continue to Studio",
     "saving": "Setting up workspace...",
     "skipLink": "Skip onboarding",

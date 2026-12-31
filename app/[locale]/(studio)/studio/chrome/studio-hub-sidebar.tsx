@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, type DragEvent } from "react";
+import { useId, useState, type DragEvent } from "react";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type { StudioSidebarData } from "@/modules/universe/hub";
@@ -111,20 +111,25 @@ export function StudioHubSidebar({ data, account, collapsed }: {
     return segment === key;
   }
 
-  function isWorkspaceActive(key: "portfolio" | "template-library" | "teams" | "jobs" | "mcp" | "referrals" | "tickets") {
+  function isWorkspaceActive(key: "templates" | "portfolio" | "template-library" | "teams" | "jobs" | "mcp" | "referrals" | "tickets") {
     if (key === "portfolio") return (inStudio && segment === "portfolio") || root === "creators";
     return inStudio && segment === key;
   }
 
-  const workspaceLinks = [
-    { key: "portfolio" as const, href: `${base}/portfolio`, icon: "globe" as const, label: t("portfolio") },
+  const secondaryWorkspaceLinks = [
+    { key: "templates" as const, href: `${base}/templates`, icon: "copy" as const, label: t("templates"), count: data.counts.templates },
     { key: "template-library" as const, href: `${base}/template-library`, icon: "copy" as const, label: mkt("title") },
     { key: "teams" as const, href: `${base}/teams`, icon: "users" as const, label: tm("title") },
-    { key: "jobs" as const, href: `${base}/jobs`, icon: "jobs" as const, label: t("jobs") },
+    { key: "portfolio" as const, href: `${base}/portfolio`, icon: "globe" as const, label: t("portfolio") },
     { key: "mcp" as const, href: `${base}/mcp`, icon: "network" as const, label: t("mcp") },
     { key: "referrals" as const, href: `${base}/referrals`, icon: "star" as const, label: locale === "id" ? "Referral Kredit" : "Referrals" },
     { key: "tickets" as const, href: `${base}/tickets`, icon: "ticket" as const, label: t("tickets") },
   ];
+  const inSecondaryWorkspace = secondaryWorkspaceLinks.some((item) => isWorkspaceActive(item.key));
+  const workspaceScope = inSecondaryWorkspace ? (segment ?? root ?? "secondary") : "primary";
+  const [moreWorkspaceOverride, setMoreWorkspaceOverride] = useState<{ scope: string; open: boolean } | null>(null);
+  const moreWorkspaceOpen = moreWorkspaceOverride?.scope === workspaceScope ? moreWorkspaceOverride.open : inSecondaryWorkspace;
+  const moreWorkspaceId = useId();
 
   return (
     <>
@@ -144,17 +149,6 @@ export function StudioHubSidebar({ data, account, collapsed }: {
               </Link>
             </Tooltip>
           ))}
-          <Tooltip content={t("templates")} side="right" disabled={!collapsed}>
-            <Link
-              href={`${base}/templates`}
-              aria-current={inStudio && segment === "templates" ? "page" : undefined}
-              aria-label={collapsed ? t("templates") : undefined}
-            >
-              <Icon name="copy" size={17} />
-              <span>{t("templates")}</span>{" "}
-              <small>{data.counts.templates}</small>
-            </Link>
-          </Tooltip>
         </nav>
 
         <section className={styles.workspaceSection} aria-label={t("workspaceGroup")} data-tour="studio-workspace-links">
@@ -162,18 +156,46 @@ export function StudioHubSidebar({ data, account, collapsed }: {
             <span>{t("workspaceGroup")}</span>
           </header>
           <nav className={styles.workspaceNav} aria-label={t("workspaceGroup")}>
-            {workspaceLinks.map((item) => (
-              <Tooltip key={item.key} content={item.label} side="right" disabled={!collapsed}>
-                <Link
-                  href={item.href}
-                  aria-current={isWorkspaceActive(item.key) ? "page" : undefined}
-                  aria-label={item.label}
-                >
-                  <Icon name={item.icon} size={17} />
-                  <span>{item.label}</span>
-                </Link>
-              </Tooltip>
-            ))}
+            <Tooltip content={t("jobs")} side="right" disabled={!collapsed}>
+              <Link
+                href={`${base}/jobs`}
+                aria-current={isWorkspaceActive("jobs") ? "page" : undefined}
+                aria-label={t("jobs")}
+              >
+                <Icon name="jobs" size={17} />
+                <span>{t("jobs")}</span>
+              </Link>
+            </Tooltip>
+            <Tooltip content={t("moreWorkspace")} side="right" disabled={!collapsed}>
+              <button
+                type="button"
+                className={styles.workspaceMoreToggle}
+                aria-expanded={moreWorkspaceOpen}
+                aria-controls={moreWorkspaceId}
+                aria-label={collapsed ? t("moreWorkspace") : undefined}
+                onClick={() => setMoreWorkspaceOverride({ scope: workspaceScope, open: !moreWorkspaceOpen })}
+              >
+                <Icon name={moreWorkspaceOpen ? "chevronUp" : "more"} size={16} />
+                <span>{t("moreWorkspace")}</span>
+              </button>
+            </Tooltip>
+            {moreWorkspaceOpen && (
+              <div id={moreWorkspaceId} className={styles.workspaceMoreGroup}>
+                {secondaryWorkspaceLinks.map((item) => (
+                  <Tooltip key={item.key} content={item.label} side="right" disabled={!collapsed}>
+                    <Link
+                      href={item.href}
+                      aria-current={isWorkspaceActive(item.key) ? "page" : undefined}
+                      aria-label={item.label}
+                    >
+                      <Icon name={item.icon} size={17} />
+                      <span>{item.label}</span>
+                      {"count" in item && typeof item.count === "number" && <small>{item.count}</small>}
+                    </Link>
+                  </Tooltip>
+                ))}
+              </div>
+            )}
           </nav>
         </section>
 

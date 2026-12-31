@@ -1,6 +1,6 @@
 # Plans, Pricing & Quotas (canonical)
 
-**Status:** owner-approved launch baseline (v2 — ElevenLabs migration + psychological pricing + unlimited exports + all-plan top-ups). USD billing for both locales (with clean `.000` IDR psychological display anchors on `/id`), supporting **Monthly and Annual billing** with safe monthly credit drips on annual subscriptions.
+**Status:** owner-approved launch baseline (v3 — 2026-12-31 official provider pricing verification + credit quota recalibration + Explorer end-to-end trial + unlimited exports + all-plan top-ups). USD billing for both locales (with clean `.000` IDR psychological display anchors on `/id`), supporting **Monthly and Annual billing** with safe monthly credit drips on annual subscriptions.
 
 | Plan | Explorer | Starter | Creator ⭐ | Studio |
 |---|---:|---:|---:|---:|
@@ -15,7 +15,7 @@
 | Storage total (decimal bytes) | 250 MB | 2 GB | 8 GB | 25 GB |
 | Versions per logical asset (retained) | 2 | 5 | 15 | 30 |
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
-| AI credits | 30 one time | 450/month | 1,400/month | 4,200/month |
+| AI credits | 45 one time | 800/month | 2,200/month | 6,200/month |
 | Final MP4 render successful / billing month | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) |
 | Maximum final MP4 duration seconds | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) |
 | Maximum final MP4 resolution | 720p | 1080p | 1080p | 1080p |
@@ -34,36 +34,36 @@
 | Project JSON/prompt/reference exports | Yes | Yes | Yes | Yes |
 | Watermark added by Kisalora on MP4 export | Yes (top-right) | No | No | No |
 
-* **Welcome Credits vs Video (Owner Decision 3A / Updated 2026-12-28):** Explorer's `1×/month` trial on `video-preview-4s` (`veo-3.1-lite-generate-001` 4s 720p silent = `29 cr`, fits within the 30 welcome credits) **may** spend welcome credits (`allowWelcomeCredits: true`). All other video models and paid-only AI Auto Caption (`audio-scribe`) enforce `excludeWelcome: true` and require eligible subscription or top-up credits. Explorer may also spend previously purchased top-up credits on eligible video models after subscription lapse/downgrade, within Explorer quotas. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
+* **Welcome Credits vs Video (Owner Decision 3A / Recalibrated 2026-12-31):** Explorer's `45` one-time welcome credits cover one complete end-to-end workflow (`1×` 2K Master Character Sheet `7 cr` + `1×` 4–6 shot Storyboard Contact Sheet `7 cr` + `1×/month` `video-preview-4s` `veo-3.1-lite-generate-001` 4s 720p silent draft clip `29 cr` + `2×` Scene/Prompt LLM calls `2 cr` = `45 cr`; `allowWelcomeCredits: true`). All other video models and paid-only AI Auto Caption (`audio-scribe`) enforce `excludeWelcome: true` and require eligible subscription or top-up credits. Explorer may also spend previously purchased top-up credits on eligible video models after subscription lapse/downgrade, within Explorer quotas. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
 All tiers: core manual Character/World/Asset/Story/Storyboard Studio, external uploads and prompt/workflow exports, version history within limits. Reference Basic: manual upload/reference slots and individual image generations within credits; Full: guided 6-view kit batch and approval workflow. Basic continuity validates required metadata/refs/current conflicts; Advanced compares scene-state transitions and dependency versions. Priority queue only affects internal scheduling, not provider SLA. Starter+ can regenerate an individual shot as a new asset version without rerendering others; Explorer can create new basic draft images and versions but not dedicated shot regeneration.
 
 Clarification made for implementation: count active and archived projects toward capacity while restorable. Permanent project deletion immediately removes the project from the workspace and releases project count and storage capacity while preserving append-only ledger and billing audit dependencies. For undeclared limits (props, lore, relations, notes, dialogues), use reasonable input size/rate controls rather than advertising unlimited. Decide additional monetized quotas only with owner approval. Use decimal 1 GB = 1,000,000,000 bytes, MB = 1,000,000 bytes consistently.
 
-## AI credit catalog (verified 2026-12-28 — 3 Active Providers, 33 Models)
-Verified against official pricing & API documentation for **ElevenLabs Creator**, **Google Vertex AI**, and **Alibaba Cloud Model Studio (International / Singapore `ap-southeast-1`)** on 2026-12-28. OpenRouter and fal.ai are removed. Model labels in UI are friendly; backend uses versioned catalog rows (`generation_model_catalog`). All 33 active models enforce the strict **`$0.0042/credit`** cost ceiling (`MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT = 4200`).
+## AI credit catalog (re-verified against official provider docs 2026-12-31 — 3 Active Providers, 33 Models)
+Verified against official pricing & API documentation for **ElevenLabs Creator** (`elevenlabs.io`), **Google Vertex AI** (`cloud.google.com/vertex-ai/generative-ai/pricing`), and **Alibaba Cloud Model Studio (International / Singapore `ap-southeast-1`, `alibabacloud.com`)** on 2026-12-31. OpenRouter and fal.ai are removed. Model labels in UI expose transparent real model names, tier tags (`Draft`/`Standard`/`Pro`), credit cost, and 1-line "best for" guidance; backend uses versioned catalog rows (`generation_model_catalog`). All 33 active models enforce the strict **`$0.0042/credit`** cost ceiling (`MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT = 4200`).
 
 | Category | Model Code | Official Model / Provider | Pricing Unit | Credits | Verified Est. API Cost |
 |---|---|---|---|---:|---:|
 | Image (6) | `image-draft` | `z-image-turbo` (Alibaba) | per image | 4 | $0.015 |
-| Image | `image-wan-standard` | `wan2.7-image` (Alibaba) | per image (2K) | 7 | $0.030 |
-| Image | `image-qwen-text` | `qwen-image-3.0` (Alibaba) | per image | 9 | $0.035 |
-| Image | `image-reference` | `gemini-nano-banana-2.1` (Vertex AI) | 1K / 2K / 4K | 12 / 19 / 30 | $0.045 / $0.075 / $0.120 |
-| Image | `image-nano-banana-3` | `gemini-nano-banana-3` (Vertex AI, Mask Inpaint default) | 1K / 2K / 4K | 14 / 21 / 34 | $0.055 / $0.085 / $0.135 |
-| Image | `image-wan-pro` | `wan2.7-image-pro` (Alibaba, Mask Inpaint alt) | 2K / 4K | 19 / 30 | $0.075 / $0.120 |
-| Video (7) | `video-preview-4s` | `veo-3.1-lite-generate-001` (Vertex AI, Explorer 1×/mo trial) | 4s/6s/8s 720p (1080p) | 29 (4s silent) / 7 cr/s | $0.03/s silent ($0.05/s audio) |
-| Video | `video-happywan-draft` | `happywan-r2v-v1` (Alibaba, multi-ref video) | 5s/10s (+ref video secs) | 60 (5s 720p) | $0.05/s (720p) |
-| Video | `video-omni-flash` | `gemini-omni-1.2-flash` (Vertex AI) | 4s/6s/8s + audio | 64 (4s silent) | $0.06/s silent ($0.09/s audio) |
-| Video | `video-wan-standard` | `wan2.7-i2v` / `wan2.7-t2v` (Alibaba, `driving_audio`) | 5s/10s 720p/1080p | 95 (5s 720p) | $0.08/s (720p) / $0.12/s (1080p) |
-| Video | `video-veo-fast-8s` | `veo-3.1-fast-generate-001` (Vertex AI) | 4s/6s/8s | 100 (4s silent) | $0.10/s silent ($0.15/s audio) |
-| Video | `video-veo-pro-8s` | `veo-3.1-generate-001` (Vertex AI) | 4s/6s/8s | 200 (4s silent) | $0.20/s silent ($0.40/s audio) |
+| Image | `image-wan-standard` | `wan2.7-image` (Alibaba) | per image (2K) | 7 | $0.0275 |
+| Image | `image-qwen-text` | `qwen-image-3.0` (Alibaba) | per image | 8 | $0.030 |
+| Image | `image-reference` | `gemini-nano-banana-2.1` (Vertex AI) | 1K / 2K / 4K | 9 / 13 / 28 | $0.034 / $0.050 / $0.113 |
+| Image | `image-nano-banana-3` | `gemini-nano-banana-3` (Vertex AI, Mask Inpaint default) | 1K / 2K / 4K | 10 / 14 / 28 | $0.034 / $0.050 / $0.113 |
+| Image | `image-wan-pro` | `wan2.7-image-pro` (Alibaba, Mask Inpaint alt) | 2K / 4K | 19 | $0.075 |
+| Video (7) | `video-preview-4s` | `veo-3.1-lite-generate-001` (Vertex AI, Explorer 1×/mo trial) | 4s/6s/8s 720p (1080p) | 29 (4s silent) / 7.25 cr/s | $0.03/s silent ($0.05/s audio) |
+| Video | `video-happywan-draft` | `happywan` (Alibaba Singapore, multi-ref video) | 480p / 720p / 1080p (+ref secs) | 50 (5s 480p) / 10·20·40 cr/s | $0.0413/s (480p) · $0.0825/s (720p) · $0.1650/s (1080p) |
+| Video | `video-omni-flash` | `gemini-omni-1.2-flash` (Vertex AI) | 3s–15s 720p/1080p + audio | 85 (5s 720p) / 17·25 cr/s | $0.07/s (720p) / $0.10/s (1080p) |
+| Video | `video-wan-standard` | `wan2.7-i2v` / `wan2.7-t2v` (Alibaba Singapore, `driving_audio`) | 2s–15s 720p/1080p | 125 (5s 720p) / 25·38 cr/s | $0.10/s (720p) / $0.15/s (1080p) |
+| Video | `video-veo-fast-8s` | `veo-3.1-fast-generate-001` (Vertex AI) | 4s/6s/8s | 200 (8s base) / 20 cr/s silent (25–30 audio) | $0.08/s silent ($0.10–$0.12/s audio) |
+| Video | `video-veo-pro-8s` | `veo-3.1-generate-001` (Vertex AI) | 4s/6s/8s | 400 (8s base) / 50 cr/s silent (98 audio) | $0.20/s silent ($0.40/s audio) |
 | Video | `video-lipsync` | `eleven_lipsync_v1` (ElevenLabs, per-sec, min 5s; locked in prod pending Dodo approval) | per second (min 5s) | 14 cr/s (70 min) | $0.055/s ($3.30/min) |
-| LLM (6) | `llm-qwen-flash` | `qwen-3.8-flash` (Alibaba, default scene/support/expander) | per call | 1 | ~$0.0010 |
-| LLM | `llm-gemini-flash-lite` | `gemini-3.5-flash-lite` (Vertex AI, Vision sketch-to-shots) | per call | 1 | ~$0.0025 |
-| LLM | `llm-qwen-plus` | `qwen-3.7-plus` (Alibaba) | per call | 2 | ~$0.0035 |
-| LLM | `llm-gemini-flash` | `gemini-3.8-flash` (Vertex AI, Vision consistency) | per call | 2 | ~$0.0065 |
-| LLM | `llm-qwen-max` | `qwen-4-max` (Alibaba) | per call | 4 | ~$0.0140 |
-| LLM | `llm-gemini-pro` | `gemini-4-neon` (Vertex AI) | per call | 6 | ~$0.0220 |
-| Audio (14) | `voice-flash`, `voice-en`, `voice-id`, `voice-v3`, `audio-dialogue`, `audio-sfx`, `audio-music`, `audio-video-to-music`, `audio-stem-separation`, `audio-scribe`, `audio-isolation`, `audio-voice-changer` *(locked in prod)*, `audio-voice-design`, `audio-dubbing` *(locked in prod)* | ElevenLabs Creator API (`eleven_flash_v2_5`, `eleven_multilingual_v2`, `eleven_v3`, `eleven_sfx_v2`, `music_v1`, `scribe_v3`, `dubbing_v1`, `eleven_voice_changer_v2`) | per 1k chars / 30s / min | 6–85 cr | <= $0.0042/cr |
+| LLM (6) | `llm-qwen-flash` | `qwen3.8-flash` (Alibaba, default scene/support/expander) | per call | 1 | ~$0.0020 ($0.15/$0.47 per 1M) |
+| LLM | `llm-gemini-flash-lite` | `gemini-3.5-flash-lite` (Vertex AI, Vision sketch-to-shots) | per call | 2 | ~$0.0050 |
+| LLM | `llm-qwen-plus` | `qwen3.7-plus` (Alibaba) | per call | 2 | ~$0.0050 ($0.40/$1.60 per 1M) |
+| LLM | `llm-gemini-flash` | `gemini-3.8-flash` (Vertex AI, Vision consistency) | per call | 5 | ~$0.0180 ($1.50/$7.50 per 1M) |
+| LLM | `llm-qwen-max` | `qwen4-max` (Alibaba) | per call | 4 | ~$0.0150 ($1.50/$4.50 per 1M) |
+| LLM | `llm-gemini-pro` | `gemini-4-neon` (Vertex AI) | per call | 10 | ~$0.0380 |
+| Audio (14) | `voice-flash`, `voice-en`, `voice-id`, `voice-v3`, `audio-dialogue`, `audio-sfx`, `audio-music`, `audio-video-to-music`, `audio-stem-separation`, `audio-scribe`, `audio-isolation`, `audio-voice-changer` *(locked in prod)*, `audio-voice-design`, `audio-dubbing` *(locked in prod)* | ElevenLabs Creator API (`eleven_v4_turbo`, `eleven_multilingual_v2`, `eleven_v4`, `eleven_v3`, `eleven_text_to_sound_v3`, `music_v2_5`, `scribe_v3`, `dubbing_v1`, `eleven_voice_changer_v2`) | per 1k chars / 30s / min | 6–85 cr (`audio-sfx`: 10 cr) | <= $0.0042/cr |
 
 External upload, manual editing, prompt export, Smart Collage packing, Sharp sheet slicing, and timeline Color Match / Rough-Cut remain **0 credits**. Quote engine computes exact dynamic credits server-side from resolution, duration, audio mode, video reference duration, and character/minute length before reservation. Do not silently substitute providers or models.
 
@@ -82,24 +82,25 @@ External upload, manual editing, prompt export, Smart Collage packing, Sharp she
 ## Credit top-ups (Available to ALL Plans Including Explorer)
 | Pack | Code | Credits | USD | IDR Display |
 |---|---|---:|---:|---:|
-| Starter Boost | `small` | 300 | $9.99 | Rp 185.000 |
-| Creator Boost | `medium` | 1,000 | $27.99 | Rp 515.000 |
-| Studio Boost | `large` | 2,500 | $59.99 | Rp 1.099.000 |
-| Production Mega | `mega` | 6,000 | $129.99 | Rp 2.389.000 |
+| Starter Boost | `small` | 500 | $9.99 | Rp 185.000 |
+| Creator Boost | `medium` | 1,600 | $27.99 | Rp 515.000 |
+| Studio Boost | `large` | 3,800 | $59.99 | Rp 1.099.000 |
+| Production Mega | `mega` | 9,000 | $129.99 | Rp 2.389.000 |
 
-No auto-charge/auto refill. Top-ups are available to every verified user (including Explorer/Free accounts), remain valid while the user's Kisalora account is active (non-transferable and non-cashable), and are strictly preserved when Admin Scheduled Bonus Credit Resets replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`). Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
+No auto-charge/auto refill. Top-ups are available to every verified user (including Explorer/Free accounts), remain valid while the user's Kisalora account is active (non-transferable and non-cashable), and are strictly preserved when Admin Scheduled Bonus Credit Resets replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`). Priced strictly above Studio's effective $/credit (`$0.0144/cr` Mega > `$0.0129/cr` Studio Monthly) so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
 
-## Unit economics (verified multi-provider baseline — ElevenLabs Creator + Vertex AI + Alibaba Model Studio + Dodo Payments)
-Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx`, variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). All paid tiers maintain >57% net contribution margin at 100% credit burn.
+## Unit economics (verified multi-provider baseline — 2026-12-31 official rates: ElevenLabs Creator + Vertex AI + Alibaba Model Studio + Dodo Payments)
+Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx` (official Dodo international subscription card rate is `6.0% + $0.40`), variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). All paid tiers maintain >44% net contribution margin on annual and >52% on monthly at 100% worst-case credit burn.
 
 | Per month (100% burn) | Starter ($12.99 / $9.99 yr) | Creator ($29.99 / $23.99 yr) | Studio ($79.99 / $63.99 yr) |
 |---|---:|---:|---:|
 | Revenue (Monthly / Annual eff.) | $12.99 / $9.99 | $29.99 / $23.99 | $79.99 / $63.99 |
-| Included AI ceiling ($0.0042/cr) | $1.89 | $5.88 | $17.64 |
+| Included AI credits | 800/mo | 2,200/mo | 6,200/mo |
+| Included AI ceiling ($0.0042/cr) | $3.36 | $9.24 | $26.04 |
 | Dodo Fee reserve (7.5% + $0.45) | $1.42 / $0.79 | $2.70 / $1.84 | $6.45 / $4.84 |
 | Variable reserve | $0.75 | $1.80 | $4.50 |
-| Net Contribution (Monthly) | **+$8.93 (68.7%)** | **+$19.61 (65.4%)** | **+$51.40 (64.3%)** |
-| Net Contribution (Annual/mo) | **+$6.55 (65.6%)** | **+$14.47 (60.3%)** | **+$37.01 (57.8%)** |
+| Net Contribution (Monthly) | **+$7.46 (57.4%)** | **+$16.25 (54.2%)** | **+$43.00 (53.8%)** |
+| Net Contribution (Annual/mo) | **+$5.09 (51.0%)** | **+$11.11 (46.3%)** | **+$28.61 (44.7%)** |
 
 Fixed infrastructure baseline: ~$55–65/mo (4 vCPU/8 GB VPS $35–45, encrypted offsite Restic SFTP backup $10–15, domain $2). Annual subscriptions drip credits monthly (`credit_cycles_granted` 1..12) to eliminate Day-1 chargeback exposure.
 

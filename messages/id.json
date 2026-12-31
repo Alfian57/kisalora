@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "title": "Kisalora | Generator Video AI untuk Cerita Panjang dan Serial",
-    "description": "Rancang video panjang atau serial di Kisalora. Buat klip per adegan dengan AI dan gunakan kembali referensi karakter dan lokasi di setiap episode."
+    "title": "Kisalora | Studio Video AI Karakter Konsisten untuk Kreator Serial",
+    "description": "Kunci karakter berulang sekali di Master Sheet, pratinjau 4–6 shot dalam satu storyboard sheet 7 kredit sebelum memakai kredit video, dan pakai ulang karakter, suara, serta lokasi dari Episode 1 hingga Episode 10."
   },
   "notifications": {
     "region": "Notifikasi",
@@ -99,17 +99,17 @@
   },
   "hero": {
     "loadingVideo": "Memuat adegan pembuka…",
-    "description": "Bangun dunia, rancang karakter, dan susun adegan pertamamu.",
-    "start": "Buat dunia pertamamu",
+    "description": "Kunci karaktermu sekali, pratinjau 4–6 shot di satu storyboard sheet 7 kredit, dan jaga konsistensi serialmu dari Episode 1 hingga Episode 10.",
+    "start": "Mulai serial pertamamu",
     "playVideo": "Putar video latar",
     "pauseVideo": "Jeda video latar"
   },
   "landing": {
     "opening": {
-      "label": "Generator video AI",
-      "title": "Video panjang <em>dan serial.</em>",
-      "description": "Buat klip untuk tiap adegan. Pakai referensi karakter dan lokasi yang sama dari adegan pembuka hingga episode terakhir.",
-      "action": "Lihat adegannya",
+      "label": "Studio produksi serial AI",
+      "title": "Karakter konsisten <em>di setiap episode.</em>",
+      "description": "Hentikan pemborosan reroll antar-shot. Kunci master sheet karakter dan suara sekali, pratinjau adegan berbasis gambar sebelum memakai kredit video, lalu ekspor klip bersih untuk CapCut, Premiere, atau timeline bawaan.",
+      "action": "Lihat contoh 3 shot",
       "sample": "Cuplikan contoh"
     },
     "film": {
@@ -141,33 +141,33 @@
       }
     },
     "production": {
-      "label": "Alur produksi",
-      "title": "Dari adegan pembuka ke episode berikutnya.",
-      "description": "Susun storyboard, buat klip dengan AI, lalu rangkai hasilnya di editor video pilihanmu.",
+      "label": "Alur serial gambar-dulu",
+      "title": "Dari Episode 1 ke Episode 10 tanpa mengatur ulang karakter.",
+      "description": "Kunci lembar karakter sekali, setujui storyboard sheet hemat sebelum merender video, lalu ekspor aset bersih ke CapCut atau selesaikan langsung di Kisalora.",
       "steps": [
         {
-          "phase": "Pra-produksi",
-          "title": "Rancang alur tiap episode.",
-          "description": "Bagi cerita menjadi adegan dan shot. Simpan referensi karakter, kostum, dan lokasi agar kamu bisa memakainya lagi di episode lain."
+          "phase": "01 · Kunci Pemeran",
+          "title": "Setujui satu Master Character Sheet.",
+          "description": "Generate atau unggah satu Master Sheet 2K dan profil suara untuk tiap karakter berulang. Pakai referensi disetujui yang sama persis di setiap episode berikutnya."
         },
         {
-          "phase": "Produksi",
-          "title": "Buat klip untuk tiap shot.",
-          "description": "Pilih frame yang sudah kamu setujui, lalu tentukan model dan durasi klip sesuai paketmu. Periksa biaya kredit sebelum membuat video."
+          "phase": "02 · Gambar Dulu",
+          "title": "Pratinjau 4–6 shot sebelum memakai kredit video.",
+          "description": "Buat 1 Storyboard Contact Sheet (~7 kredit) dan uji tempo di pemutar Animatik 0 kredit terlebih dahulu. Hanya promosikan frame terbaik ke klip video Veo 3.1, Wan 2.7, atau HappyWan."
         },
         {
-          "phase": "Pascaproduksi",
-          "title": "Pilih klip untuk dirangkai.",
-          "description": "Bandingkan tiap versi dengan storyboard. Unduh klip pilihanmu dan rangkai di editor video menjadi satu video panjang atau beberapa episode."
+          "phase": "03 · Potong & Tayang",
+          "title": "Ekspor klip bersih atau selesaikan di timeline.",
+          "description": "Unduh klip asli tanpa watermark, voiceover, dan subtitle SRT untuk CapCut atau Premiere—atau sunting langsung di timeline Simpel maupun Pro 11-trek Kisalora."
         }
       ]
     },
     "subscriptionComparison": {
-      "title": "Satu langganan untuk produksi video.",
-      "description": "Bandingkan biaya Starter dengan tiga langganan terpisah untuk membuat gambar, klip video, dan narasi suara.",
+      "title": "Satu studio menggantikan empat tab AI terpisah.",
+      "description": "Bandingkan Starter dengan berlangganan terpisah untuk gambar, klip video AI, dan voiceover—tanpa repot memindahkan referensi karakter antar alat.",
       "difference": "{price} lebih hemat per bulan dibanding tiga layanan terpisah",
-      "workspace": "Gunakan kembali referensi karakter dan lokasi saat menyusun storyboard episode baru",
-      "sharedCredits": "{total, number} kredit AI per bulan untuk gambar, video standar, dan suara dari satu saldo",
+      "workspace": "Kunci lembar karakter, storyboard gambar-dulu, dan pangkas biaya reroll di setiap episode",
+      "sharedCredits": "{total, number} kredit AI per bulan lintas Vertex AI (Veo 3.1, Nano Banana), Alibaba (Wan 2.7, HappyWan), dan ElevenLabs",
       "viewPlans": "Lihat paket Kisalora",
       "separatePlans": "Langganan terpisah",
       "example": "Total tiga paket berbayar",
@@ -179,24 +179,24 @@
     },
     "plans": {
       "label": "Harga",
-      "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer. Starter, Creator, dan Studio menawarkan batas workspace lebih besar dan kredit AI bulanan. Paket berbayar dan top-up kredit ditagih dalam USD melalui Dodo Payments saat checkout diaktifkan; nominal Rupiah merupakan perkiraan.",
+      "title": "Kredit terkalibrasi untuk kreator serial.",
+      "preview": "Uji alur penuh secara gratis dengan Explorer (45 kredit sambutan: 1 lembar karakter + 1 storyboard sheet + 1× preview video 4 detik). Paket berbayar dan top-up ditagih dalam USD via Dodo Payments saat checkout diaktifkan; nominal Rupiah merupakan perkiraan.",
       "checkoutPending": "Explorer sudah tersedia; checkout live menunggu aktivasi pembayaran.",
-      "previewLabel": "Paket SaaS serba ada",
+      "previewLabel": "Studio serial serba ada",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
-      "worlds": "Dunia kreatif",
-      "characters": "Karakter per dunia",
+      "worlds": "Serial / proyek",
+      "characters": "Karakter per serial",
       "storage": "Penyimpanan",
       "aiCredits": "Kredit AI",
-      "maxExport": "Durasi maksimal MP4",
+      "maxExport": "Ekspor MP4",
       "notIncluded": "Tidak termasuk",
       "basic": "Dasar",
       "advanced": "Lanjutan",
-      "explorer": "Susun dunia dan storyboard pertama dengan aset pilihanmu.",
-      "starter": "Ruang untuk beberapa dunia, klip standar, dan ekspor MP4.",
-      "creator": "Lebih banyak aset, versi, dan pemeriksaan kontinuitas antaradegan.",
-      "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip.",
+      "explorer": "Uji alur penuh karakter → storyboard → klip draf 4 dtk dengan 45 kredit sambutan.",
+      "starter": "800 kredit/bln untuk kreator solo yang merilis 2–3 episode pendek per bulan.",
+      "creator": "2.200 kredit/bln, kontinuitas lanjutan, dan antrean prioritas untuk kanal mingguan.",
+      "studio": "6.200 kredit/bln, kelas sinema Veo 3.1 Studio, dan 10 kursi tim.",
       "topUpsLabel": "Top-up sekali bayar",
       "topUpsTitle": "Paket top-up kredit AI opsional",
       "topUpsSubtitle": "Tersedia untuk semua paket termasuk Explorer. Pembelian sekali bayar dalam USD melalui Dodo Payments tanpa tagihan berulang.",
@@ -220,7 +220,7 @@
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
-          "answer": "Dengan Explorer, kamu bisa membangun satu dunia kreatif untuk genre apa pun, merancang hingga 3 karakter dan 3 lokasi, mengunggah referensi, menyusun storyboard, mencoba generasi AI dengan 30 kredit sambutan sekali pakai (termasuk uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, kredit AI bulanan, lebih banyak dunia, kit referensi lengkap, serta AI Auto Caption."
+          "answer": "Dengan Explorer, kamu bisa membangun satu proyek serial untuk genre apa pun, merancang hingga 3 karakter dan 3 lokasi, mengunggah referensi sendiri, menyusun storyboard, menjalankan alur penuh AI dengan 45 kredit sambutan sekali pakai (cukup untuk 1 Master Character Sheet 2K, 1 Storyboard Contact Sheet 4–6 shot, dan 1× uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, 800–6.200 kredit AI bulanan, lebih banyak proyek, kit referensi lengkap, serta AI Auto Caption."
         },
         {
           "question": "Bisakah saya membawa aset dari luar Kisalora?",
@@ -253,8 +253,8 @@
       ]
     },
     "start": {
-      "title": "Bagaimana episode pertamamu dimulai?",
-      "description": "Mulai gratis dengan Explorer. Rancang dunia ceritamu, pilih karakter, dan susun storyboard untuk adegan pembuka."
+      "title": "Siap merilis Episode 1 dengan pemeran yang konsisten?",
+      "description": "Mulai gratis dengan Explorer dan 45 kredit sambutan. Kunci karakter utamamu, pratinjau adegan di satu sheet, dan uji gerak sebelum lanjut produksi."
     }
   },
   "auth": {
@@ -2081,15 +2081,15 @@
     }
   },
   "onboardingPage": {
-    "title": "Selamat Datang di Kisalora Studio",
-    "subtitle": "Pilih cara memulai yang paling sesuai. Kamu bisa mengganti bahasa atau langsung ke workspace kapan saja.",
-    "goalHeading": "Apa yang ingin kamu buat pertama kali?",
-    "goalStoryTitle": "Bangun Cerita & Dunia",
-    "goalStoryDesc": "Susun karakter, lokasi, lore, dan storyboard terstruktur dalam satu semesta yang konsisten.",
-    "goalVideoTitle": "Arahkan Video Pendek & Serial",
-    "goalVideoDesc": "Rencanakan shot, jaga kontinuitas visual antar adegan, dan render MP4 siap tayang.",
-    "goalCharactersTitle": "Desain Karakter Orisinal",
-    "goalCharactersDesc": "Kembangkan lembar referensi multi-sudut, persona, dan profil suara karakter.",
+    "title": "Siapkan studio serialmu",
+    "subtitle": "Pilih alur pertamamu. Kamu bisa mengganti bahasa atau langsung masuk ke Studio kapan saja.",
+    "goalHeading": "Apa yang ingin kamu rilis pertama kali?",
+    "goalStoryTitle": "Rancang Cerita Multi-Episode",
+    "goalStoryDesc": "Kunci referensi pemeran berulang, tulis naskah adegan, dan jaga kontinuitas lintas episode.",
+    "goalVideoTitle": "Produksi Video Pendek & Serial Faceless",
+    "goalVideoDesc": "Kunci karakter sekali, pratinjau 4–6 shot di satu sheet, generate klip, dan ekspor MP4 vertikal atau lanskap.",
+    "goalCharactersTitle": "Kunci Lembar Referensi Karakter",
+    "goalCharactersDesc": "Buat Master Character Sheet 2K, flat-lay aksesori, dan profil suara konsisten untuk setiap episode.",
     "continueButton": "Lanjut ke Studio",
     "saving": "Menyiapkan workspace...",
     "skipLink": "Lewati pengenalan",

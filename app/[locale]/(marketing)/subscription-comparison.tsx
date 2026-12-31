@@ -5,7 +5,7 @@ import { localizedPrice } from "@/modules/plans/pricing-display";
 import layout from "./film-landing.module.css";
 import styles from "./subscription-comparison.module.css";
 
-const pricingCheckedOn = "2026-12-19";
+const pricingCheckedOn = "2026-12-31";
 const separateSubscriptions = [
   {
     id: "midjourney",

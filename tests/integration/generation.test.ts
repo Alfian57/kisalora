@@ -63,7 +63,7 @@ const execFile = promisify(execFileCallback);
     expect(await db.select().from(universes).where(eq(universes.id, legacy.project.id)))
       .toMatchObject([{ ownerUserId: legacy.account.id, name: legacy.project.name }]);
     const balances = await Promise.all([readUsage(db, legacy.account.id), readUsage(db, legacy.account.id)]);
-    expect(balances.map(({ available }) => available)).toEqual([30, 30]);
+    expect(balances.map(({ available }) => available)).toEqual([45, 45]);
     expect(await db.select().from(creditGrants).where(eq(creditGrants.ownerUserId, legacy.account.id))).toHaveLength(1);
     await expect(db.update(creditLedger).set({ availableDelta: 100 })
       .where(eq(creditLedger.ownerUserId, legacy.account.id))).rejects.toThrow();
@@ -99,7 +99,7 @@ const execFile = promisify(execFileCallback);
     }, winning.quoteId)).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
     await expect(getJob(db, other.account.id, accepted.value.jobId)).rejects.toMatchObject({ status: 404 });
     await requestCancellation(db, account.id, accepted.value.jobId);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 45, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("prevents parallel jobs from overspending when their job cap allows concurrency", async () => {
@@ -112,13 +112,13 @@ const execFile = promisify(execFileCallback);
     });
     const image = await reference(account.id, project.id);
     const quotes = await Promise.all(Array.from({ length: 4 }, () => createQuote(db, account.id, quoteInput.parse({
-      ...draft(project.id), modelCode: "image-reference", referenceVersionIds: [image],
+      ...draft(project.id), modelCode: "image-nano-banana-3", referenceVersionIds: [image],
     }))));
     const out = await Promise.allSettled(quotes.map(({ quoteId }) =>
       submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID())));
     expect(out.filter((result) => result.status === "fulfilled")).toHaveLength(3);
     expect(out.filter((result) => result.status === "rejected")).toMatchObject([{ reason: { code: "INSUFFICIENT_CREDITS" } }]);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 3, reserved: 27 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 3, reserved: 42 });
     for (const result of out) {
       if (result.status === "fulfilled") await requestCancellation(db, account.id, result.value.jobId);
     }
@@ -154,7 +154,7 @@ const execFile = promisify(execFileCallback);
       eq(creditLedger.jobId, jobId), eq(creditLedger.type, "COMMIT"),
     ));
     expect(total).toBe(1);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 26, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 41, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("releases both reservations after a terminal storage failure", async () => {
@@ -172,7 +172,7 @@ const execFile = promisify(execFileCallback);
     const job = await submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID());
     for (let attempt = 0; attempt < 3; attempt++) await processGeneration(db, job.jobId);
     expect(await getJob(db, account.id, job.jobId)).toMatchObject({ status: "FAILED", assetId: null });
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 45, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("generates a labeled mock MP4 from an approved private image and settles once", async () => {
@@ -217,7 +217,7 @@ const execFile = promisify(execFileCallback);
     expect(stdout).toContain("mp4");
     expect(JSON.parse(stdout).streams.some((stream: { codec_type: string }) => stream.codec_type === "audio")).toBe(false);
     expect(Number(JSON.parse(stdout).format.duration)).toBeGreaterThan(4.8);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 55, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 70, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("generates a labeled mock audio preview for both supported voice locales", async () => {
@@ -245,7 +245,7 @@ const execFile = promisify(execFileCallback);
     expect(asset).toMatchObject({ assetType: "audio", renderSource: "mock", mime: "audio/mpeg" });
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "json", paths.original]);
     expect(stdout).toContain("mp3");
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 38, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 53, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("requires consent for live provider processing and holds ambiguous provider submissions for review", async () => {
@@ -281,7 +281,7 @@ const execFile = promisify(execFileCallback);
       expect(await getJob(db, account.id, job.jobId)).toMatchObject({
         status: "RECONCILIATION", provider: "alibaba", creditsReserved: quote.creditAmount,
       });
-      expect(await readUsage(db, account.id)).toMatchObject({ available: 30 - quote.creditAmount, reserved: quote.creditAmount });
+      expect(await readUsage(db, account.id)).toMatchObject({ available: 45 - quote.creditAmount, reserved: quote.creditAmount });
     } finally {
       vi.unstubAllEnvs();
     }

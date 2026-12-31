@@ -1,6 +1,6 @@
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { paymentAvailable } from "@/lib/config";
-import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { estimatePlanOutputSummary, formatExportDuration, localizedPrice } from "@/modules/plans/pricing-display";
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -10,7 +10,6 @@ import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import type { CatalogPlan } from "@/modules/plans/service";
-import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
 import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
@@ -149,6 +148,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
+        [isId ? "Estimasi output" : "Est. output", estimatePlanOutputSummary(limits.credits, limits.creditPeriod, locale)],
         [isId ? "Kolaborator" : "Collaborators", limits.collaborators > 0
           ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
           : (isId ? "Solo" : "Solo")],

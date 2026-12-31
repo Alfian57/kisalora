@@ -20,6 +20,7 @@
 
 .primaryNav a,
 .workspaceNav a,
+.workspaceMoreToggle,
 .folderRow > a,
 .folders header,
 .workspaceSection header,
@@ -58,10 +59,23 @@
   color: var(--studio-green);
 }
 
-.primaryNav small {
+.primaryNav small,
+.workspaceMoreGroup small {
   font-size: 12px;
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
+}
+
+.workspaceMoreToggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.workspaceMoreGroup {
+  display: grid;
+  gap: 4px;
 }
 
 .folders,
@@ -180,7 +194,8 @@
   }
 
   .sidebar[data-collapsed="true"] .primaryNav a,
-  .sidebar[data-collapsed="true"] .workspaceNav a {
+  .sidebar[data-collapsed="true"] .workspaceNav a,
+  .sidebar[data-collapsed="true"] .workspaceMoreToggle {
     width: 40px;
     justify-content: center;
     gap: 0;
@@ -191,6 +206,8 @@
   .sidebar[data-collapsed="true"] .primaryNav a span,
   .sidebar[data-collapsed="true"] .primaryNav a small,
   .sidebar[data-collapsed="true"] .workspaceNav a span,
+  .sidebar[data-collapsed="true"] .workspaceMoreGroup small,
+  .sidebar[data-collapsed="true"] .workspaceMoreToggle span,
   .sidebar[data-collapsed="true"] .workspaceSection header {
     display: none;
   }
@@ -244,11 +261,18 @@
   }
 
   .primaryNav a,
-  .workspaceNav a {
+  .workspaceNav a,
+  .workspaceMoreToggle {
     flex-shrink: 0;
     height: 44px;
     gap: 6px;
     padding-inline: 10px;
+    width: auto;
+  }
+
+  .workspaceMoreGroup {
+    display: flex;
+    gap: 6px;
   }
 
   .folders {

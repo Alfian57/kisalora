@@ -296,20 +296,20 @@ export const SEO_COPY: Record<Locale, LocaleSeoCopy> = {
   en: {
     keywords: [
       "Kisalora",
-      "AI video generator",
-      "long-form AI video",
+      "consistent character AI video",
+      "faceless AI storytelling",
       "AI series studio",
+      "AI video generator",
       "character consistency",
-      "storyboard studio",
-      "creative universe studio",
-      "worldbuilding studio",
+      "storyboard contact sheet",
+      "episodic AI video",
       "multi-track video editor",
       "AI auto captions",
     ],
-    ogDefaultTitle: "AI Video Studio for Long-Form Stories and Series",
+    ogDefaultTitle: "Consistent-Character AI Video Studio for Serial Storytellers",
     ogDefaultSubtitle:
-      "Build original worlds, keep character and location references consistent, and storyboard scene by scene.",
-    ogBrandTagline: "Creative Universe Studio",
+      "Lock character sheets once, preview 4–6 shots on one 7-credit sheet, and produce consistent episodes faster.",
+    ogBrandTagline: "AI Series Production Studio",
     ogVariantLabels: {
       home: "CREATIVE UNIVERSE STUDIO",
       about: "ABOUT KISALORA",
@@ -355,10 +355,10 @@ export const SEO_COPY: Record<Locale, LocaleSeoCopy> = {
       "editor video multi-track",
       "subtitle otomatis AI",
     ],
-    ogDefaultTitle: "Studio Video AI untuk Cerita Panjang dan Serial",
+    ogDefaultTitle: "Studio Video AI Karakter Konsisten untuk Kreator Serial",
     ogDefaultSubtitle:
-      "Bangun dunia orisinal, jaga referensi karakter dan lokasi tetap konsisten, dan susun storyboard per adegan.",
-    ogBrandTagline: "Studio Semesta Kreatif",
+      "Kunci lembar karakter sekali, pratinjau 4–6 shot di satu sheet 7 kredit, dan produksi serial lebih konsisten.",
+    ogBrandTagline: "Studio Produksi Serial AI",
     ogVariantLabels: {
       home: "STUDIO SEMESTA KREATIF",
       about: "TENTANG KISALORA",

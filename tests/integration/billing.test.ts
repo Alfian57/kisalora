@@ -41,27 +41,27 @@ describe("simulated billing with PostgreSQL", () => {
     const other = await fixture(db);
     const key = randomUUID();
     const order = await createCheckout(db, account.id, starter, key);
-    expect(order).toMatchObject({ status: "PENDING", priceCents: 1299, credits: 450, currency: "USD" });
+    expect(order).toMatchObject({ status: "PENDING", priceCents: 1299, credits: 800, currency: "USD" });
     expect(await createCheckout(db, account.id, starter, key)).toMatchObject({ id: order.id });
     await expect(createCheckout(db, account.id, { kind: "subscription", code: "studio" }, key))
       .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
     await expect(readCheckout(db, other.account.id, order.id)).rejects.toMatchObject({ status: 404 });
     await expect(simulateCheckout(db, other.account.id, order.id, "confirm")).rejects.toMatchObject({ status: 404 });
     expect(await readCheckout(db, account.id, order.id)).toMatchObject({ status: "PENDING" });
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 30 });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 45 });
     const payment = await Promise.all([
       simulateCheckout(db, account.id, order.id, "confirm"),
       simulateCheckout(db, account.id, order.id, "confirm"),
     ]);
     expect(payment.map((entry) => entry.status)).toEqual(["PAID", "PAID"]);
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 480, projectLimit: 3 });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 845, projectLimit: 3 });
     const [events] = await db.select({ total: count() }).from(mockPaymentEvents).where(eq(mockPaymentEvents.intentId, order.id));
     expect(events.total).toBe(1);
     const topUp = await buy(account.id, small);
-    expect(topUp).toMatchObject({ status: "PAID", priceCents: 999, credits: 300 });
+    expect(topUp).toMatchObject({ status: "PAID", priceCents: 999, credits: 500 });
     const job = await draft(account.id, project.id);
     await processGeneration(db, job.jobId);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 776, reserved: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 1341, reserved: 0 });
     const commits = await db.select({ source: creditGrants.source, delta: creditLedger.reservedDelta })
       .from(creditLedger).innerJoin(creditGrants, eq(creditLedger.grantId, creditGrants.id))
       .where(and(eq(creditLedger.jobId, job.jobId), eq(creditLedger.type, "COMMIT")));
@@ -87,12 +87,12 @@ describe("simulated billing with PostgreSQL", () => {
     ]);
     expect(duplicate.id).toBe(renewed.id);
     const usage = await readUsage(db, account.id, periodEnd);
-    expect(usage).toMatchObject({ plan: "creator", available: 1730, projectLimit: 10 });
+    expect(usage).toMatchObject({ plan: "creator", available: 2745, projectLimit: 10 });
     const cutover = new Date("2026-05-30T12:00:00Z");
     await scheduleSubscription(db, account.id, null, periodEnd);
     expect(await readUsage(db, account.id, periodEnd)).toMatchObject({ cancelAtPeriodEnd: true, plan: "creator" });
     await expect(simulateRenewal(db, account.id, cutover, cutover)).rejects.toMatchObject({ code: "RENEWAL_UNAVAILABLE" });
-    expect(await readUsage(db, account.id, cutover)).toMatchObject({ plan: "explorer", available: 330 });
+    expect(await readUsage(db, account.id, cutover)).toMatchObject({ plan: "explorer", available: 545 });
     await expect(draft(account.id, project.id, cutover)).rejects.toMatchObject({ code: "PLAN_LIMIT_REACHED" });
     expect(await db.select().from(universes).where(eq(universes.ownerUserId, account.id))).toHaveLength(2);
   });
@@ -103,19 +103,19 @@ describe("simulated billing with PostgreSQL", () => {
     const subscription = await buy(account.id, starter);
     const unused = await buy(account.id, small);
     expect(await simulateCheckout(db, account.id, unused.id, "refund")).toMatchObject({ status: "REFUNDED" });
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 480, underReview: false });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 845, underReview: false });
     const job = await draft(account.id, project.id);
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 30, reserved: 4, underReview: true });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 45, reserved: 4, underReview: true });
     await expect(draft(account.id, project.id)).rejects.toMatchObject({ code: "BILLING_REVIEW" });
     await requestCancellation(db, account.id, job.jobId);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 45, reserved: 0 });
     const [intent] = await db.select().from(checkoutIntents).where(eq(checkoutIntents.id, subscription.id));
     if (!intent.grantId) throw new Error("Missing subscription grant.");
     const adjustments = await db.select().from(creditLedger)
       .where(and(eq(creditLedger.grantId, intent.grantId), eq(creditLedger.type, "ADJUSTMENT")));
-    expect(adjustments).toMatchObject([{ availableDelta: -446 }]);
+    expect(adjustments).toMatchObject([{ availableDelta: -796 }]);
   });
 
   it("keeps cancelled or expired checkouts unpaid and disables simulation in production", async () => {
@@ -126,7 +126,7 @@ describe("simulated billing with PostgreSQL", () => {
     await expect(simulateCheckout(db, account.id, pending.id, "confirm")).rejects.toMatchObject({ code: "CHECKOUT_UNAVAILABLE" });
     const expired = await createCheckout(db, account.id, starter, randomUUID(), new Date(Date.now() - 3_600_000));
     await expect(simulateCheckout(db, account.id, expired.id, "confirm")).rejects.toMatchObject({ code: "CHECKOUT_UNAVAILABLE" });
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, plan: "explorer" });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 45, plan: "explorer" });
     vi.stubEnv("KISALORA_ENV", "production");
     try {
       await expect(createCheckout(db, account.id, starter, randomUUID())).rejects.toMatchObject({ status: 404 });

@@ -119,7 +119,7 @@ export function GenerateImage({
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
     line ? (line.spokenLanguage.toLowerCase().startsWith("id") ? "voice-id" : "voice-en")
-      : initialReference ? "image-reference" : "image-draft",
+      : initialReference ? "image-reference" : "image-wan-standard",
   );
   const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
   const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");

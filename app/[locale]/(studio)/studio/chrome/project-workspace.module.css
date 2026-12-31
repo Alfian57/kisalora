@@ -52,7 +52,7 @@
   border-top: 1px solid var(--studio-border);
   background: #111416;
 }
-.nav a, .menuToggle {
+.nav a, .menuToggle, .moreToggle {
   position: relative;
   display: flex;
   align-items: center;
@@ -61,6 +61,7 @@
   gap: 3px;
   padding: 5px 2px;
   min-height: 45px;
+  width: 100%;
   color: var(--studio-muted);
   border-radius: 7px;
   font-size: 10.75px;
@@ -71,7 +72,9 @@
   text-decoration: none;
   transition: background .14s, color .14s;
 }
-.nav a:hover, .menuToggle:hover { color: var(--studio-text); background: var(--studio-raised); }
+.nav a:hover, .menuToggle:hover, .moreToggle:hover { color: var(--studio-text); background: var(--studio-raised); }
+.moreToggle[aria-expanded="true"] { color: var(--studio-text); background: color-mix(in srgb, var(--studio-raised) 70%, transparent); }
+.morePanel { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
 .nav a[aria-current] { background: var(--studio-active); color: #cdecd7; }
 .nav a[aria-current] svg { color: var(--studio-accent); }
 .content { min-width: 0; min-height: var(--studio-height); }
@@ -204,9 +207,9 @@ dialog.drawer {
 .drawerHome { min-height: 44px; padding: 8px; gap: 8px; color: var(--studio-accent); }
 .drawer .nav { padding: 0; }
 .drawer .navPrimary, .drawer .navFooter { overflow: visible; padding: 4px 0; background: transparent; }
-.drawer .nav a { flex-direction: row; justify-content: start; font-size: 14px; gap: 13px; min-height: 46px; padding-inline: 14px; }
+.drawer .nav a, .drawer .moreToggle { flex-direction: row; justify-content: start; font-size: 14px; gap: 13px; min-height: 46px; padding-inline: 14px; }
 @media (max-height: 740px) {
-  .rail .nav a { min-height: 40px; padding-block: 4px; font-size: 10.25px; }
+  .rail .nav a, .rail .moreToggle { min-height: 40px; padding-block: 4px; font-size: 10.25px; }
 }
 @media (max-width: 850px) {
   .rail, .readOnly { display: none; }

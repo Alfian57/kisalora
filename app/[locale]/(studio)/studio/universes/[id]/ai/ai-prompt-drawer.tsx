@@ -156,7 +156,7 @@ export function AiPromptWorkbench({
       ? locale === "id" ? "voice-id" : "voice-en"
       : (fixedKind ?? initialKind) === "video"
         ? "video-preview-4s"
-        : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
+        : (externalReferences?.length || initialReference) ? "image-reference" : "image-wan-standard",
   );
   const selectedModel = availableModels.find((model) => model.code === selectedModelCode);
 
@@ -527,7 +527,7 @@ export function AiPromptWorkbench({
                   setSelectedModelCode(
                     mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
                       : mode === "video" ? "video-preview-4s"
-                        : references.length > 0 ? "image-reference" : "image-draft",
+                        : references.length > 0 ? "image-reference" : "image-wan-standard",
                   );
                   setResolution("");
                 }}

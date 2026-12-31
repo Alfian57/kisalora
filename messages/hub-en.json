@@ -133,5 +133,9 @@
   "done": "Done",
   "newProject": "Create project",
   "continueAt": "Resume at {time}",
-  "trailer": "Trailer & Ads"
+  "trailer": "Trailer & Ads",
+  "moreTools": "Lore & More",
+  "moreToolsHint": "Relationships, Places Map, World Codex & Trailer",
+  "moreWorkspace": "More tools",
+  "coreProduction": "Core workflow"
 }

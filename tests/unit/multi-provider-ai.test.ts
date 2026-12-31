@@ -341,12 +341,12 @@ describe("3-provider 33-model catalog invariants & unit economics", () => {
     }
     expect(counts).toEqual({ elevenlabs: 15, vertex: 9, alibaba: 9 });
 
-    // Explorer 30 welcome credits afford Veo 3.1 Lite 4s 720p silent preview (29 cr)
+    // Explorer 45 welcome credits afford full end-to-end trial (Master Sheet 7 + Storyboard Sheet 7 + Veo 3.1 Lite 4s 29 + 2 LLM)
     const explorer = plansCatalog.find((p) => p.code === "explorer")!;
     const trialVideo = modelRegistry.find((m) => m.code === "video-preview-4s")!;
-    expect(explorer.limits.credits).toBe(30);
+    expect(explorer.limits.credits).toBe(45);
     expect(trialVideo.credits).toBe(29);
-    expect(trialVideo.credits).toBeLessThanOrEqual(explorer.limits.credits);
+    expect(trialVideo.credits + 14).toBeLessThanOrEqual(explorer.limits.credits);
     expect(trialVideo.capabilities.allowWelcomeCredits).toBe(true);
     expect(defaultPlanAllowedModels.explorer).toContain("video-preview-4s");
 

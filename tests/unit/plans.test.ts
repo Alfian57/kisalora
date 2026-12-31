@@ -144,7 +144,7 @@ describe("plans/catalog pricing and windows", () => {
     expect(starterMonth.contributionCents).toBe(
       starterMonth.monthlyRevenueCents - starterMonth.apiCeilingCents - starterMonth.paymentFeeCents - 75,
     );
-    expect(starterMonth.freeUsersSubsidized).toBe(Math.max(0, Math.floor(starterMonth.contributionCents / 18)));
+    expect(starterMonth.freeUsersSubsidized).toBe(Math.max(0, Math.floor(starterMonth.contributionCents / 24)));
 
     const creatorYear = evaluatePlanUnitEconomics(byCode.creator, "year", { paymentFeeBps: 500, paymentFeeFixedCents: 30 });
     expect(creatorYear.variableReserveCents).toBe(180);

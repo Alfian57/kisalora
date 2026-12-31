@@ -119,3 +119,27 @@ export function formatExportDuration(seconds: number | null | undefined, locale:
     new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
   return [minutes ? format(minutes, "minute") : "", remaining || !minutes ? format(remaining, "second") : ""].filter(Boolean).join(" ");
 }
+
+/**
+ * Translates raw AI credit quotas into concrete production output estimates
+ * grounded in verified active catalog rates (7 cr 2K sheet/frame, 29 cr 4s draft clip).
+ */
+export function estimatePlanOutputSummary(
+  credits: number,
+  creditPeriod: "once" | "month",
+  locale: string,
+): string {
+  const isId = locale.toLowerCase().startsWith("id");
+  const safeCredits = Math.max(0, Math.floor(credits));
+  if (creditPeriod === "once") {
+    return isId
+      ? "1 lembar karakter + 1 storyboard 4-shot + 1 klip 4 dtk"
+      : "1 character sheet + 1 storyboard sheet + 1× 4s clip";
+  }
+  const sheets = Math.floor(safeCredits / 7);
+  const draftClips = Math.floor(safeCredits / 29);
+  const episodes = Math.max(1, Math.floor(safeCredits / 320));
+  return isId
+    ? `≈ ${sheets.toLocaleString("id-ID")} sheet 2K atau ${draftClips.toLocaleString("id-ID")} klip draf (~${episodes} episode)`
+    : `≈ ${sheets.toLocaleString("en-US")} 2K sheets or ${draftClips.toLocaleString("en-US")} draft clips (~${episodes} episodes)`;
+}

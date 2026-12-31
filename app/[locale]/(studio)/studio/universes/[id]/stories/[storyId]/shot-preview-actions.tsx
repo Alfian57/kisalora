@@ -181,14 +181,14 @@ export function ShotPreviewActions({
         {canGenerate && (
           <button
             type="button"
-            className={css.tab}
+            className={hasDraftVid || videoId ? css.tab : css.primary}
             disabled={Boolean(busy)}
             onClick={() => void generateDraftMotion()}
           >
             <Icon name="film" size={14} />
             {busy === "draft"
               ? (isId ? "Mengantrekan Draft..." : "Queueing Draft...")
-              : (isId ? "Preview Motion Hemat (720p · 4d · 29 cr)" : "Draft Motion Preview (720p · 4s · 29 cr)")}
+              : (isId ? "Cek Gerak Hemat (720p · 4d · 29 cr)" : "Draft Motion Check (720p · 4s · 29 cr)")}
           </button>
         )}
         {hasDraftPic && (
@@ -205,7 +205,7 @@ export function ShotPreviewActions({
         {hasDraftVid && (
           <button
             type="button"
-            className={css.tab}
+            className={css.primary}
             disabled={Boolean(busy)}
             onClick={() => void promote("video")}
           >
@@ -215,6 +215,15 @@ export function ShotPreviewActions({
         )}
         {canGenerate && (
           <>
+            <button
+              type="button"
+              className={css.tab}
+              disabled={Boolean(busy)}
+              onClick={upgradeToProduction}
+            >
+              <Icon name="sparkles" size={14} />
+              {isId ? "Upgrade ke Video Produksi" : "Upgrade to Production Video"}
+            </button>
             <button
               type="button"
               className={css.tab}
@@ -236,15 +245,6 @@ export function ShotPreviewActions({
               {busy === "autoChunk"
                 ? (isId ? "Memulai Auto-Chunk..." : "Starting Auto-Chunk...")
                 : (isId ? "Auto-Chunk Shot Panjang" : "Auto-Chunk Long Shot")}
-            </button>
-            <button
-              type="button"
-              className={css.primary}
-              disabled={Boolean(busy)}
-              onClick={upgradeToProduction}
-            >
-              <Icon name="sparkles" size={14} />
-              {isId ? "Upgrade ke Generate Asli (Produksi)" : "Upgrade to Production Generate"}
             </button>
           </>
         )}

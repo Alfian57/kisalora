@@ -6,10 +6,10 @@ export const topUpCodes = ["small", "medium", "large", "mega"] as const;
 export type TopUpCode = (typeof topUpCodes)[number];
 
 export const topUps: Record<TopUpCode, { name: string; priceCents: number; credits: number }> = {
-  small: { name: "Starter Boost", priceCents: 999, credits: 300 },
-  medium: { name: "Creator Boost", priceCents: 2799, credits: 1000 },
-  large: { name: "Studio Boost", priceCents: 5999, credits: 2500 },
-  mega: { name: "Production Mega", priceCents: 12999, credits: 6000 },
+  small: { name: "Starter Boost", priceCents: 999, credits: 500 },
+  medium: { name: "Creator Boost", priceCents: 2799, credits: 1600 },
+  large: { name: "Studio Boost", priceCents: 5999, credits: 3800 },
+  mega: { name: "Production Mega", priceCents: 12999, credits: 9000 },
 };
 
 const optionalVoucherCode = z.string().trim().min(3).max(32).optional();

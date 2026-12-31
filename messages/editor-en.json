@@ -55,6 +55,8 @@
   "zoomOut": "Zoom out",
   "fit": "Fit to timeline",
   "allTracks": "Show all tracks",
+  "simpleMode": "Simple (4 tracks)",
+  "proMode": "Pro (11 tracks)",
   "lock": "Lock {track}",
   "unlock": "Unlock {track}",
   "hide": "Hide {track}",

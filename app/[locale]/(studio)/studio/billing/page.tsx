@@ -13,7 +13,7 @@ import { readLedger, readUsage } from "@/modules/credit/usage";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { pageInput } from "@/modules/generation/contracts";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
-import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { estimatePlanOutputSummary, formatExportDuration } from "@/modules/plans/pricing-display";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { StudioHubEmpty, StudioHubHeader } from "../hub/studio-hub-ui";
 import css from "./billing.module.css";
@@ -246,6 +246,10 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                     </div>
                   </div>
                   <dl className={css.planSpecs}>
+                    <div className={css.planSpecRow}>
+                      <dt>{isId ? "Estimasi output" : "Est. output"}</dt>
+                      <dd>{estimatePlanOutputSummary(plan.limits.credits, plan.limits.creditPeriod, locale)}</dd>
+                    </div>
                     <div className={css.planSpecRow}>
                       <dt>{isId ? "Dunia kreatif" : "Creative worlds"}</dt>
                       <dd>{format.number(plan.limits.universes)}</dd>

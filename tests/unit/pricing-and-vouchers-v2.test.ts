@@ -18,10 +18,10 @@ describe("Psychological Pricing (USD & IDR), Top-Ups & Zero-Loss Unit Economics"
     expect(byCode.studio.priceCents).toBe(7999);
     expect(byCode.studio.annualPriceCents).toBe(76788);
 
-    expect(topUps.small).toMatchObject({ credits: 300, priceCents: 999 });
-    expect(topUps.medium).toMatchObject({ credits: 1000, priceCents: 2799 });
-    expect(topUps.large).toMatchObject({ credits: 2500, priceCents: 5999 });
-    expect(topUps.mega).toMatchObject({ credits: 6000, priceCents: 12999 });
+    expect(topUps.small).toMatchObject({ credits: 500, priceCents: 999 });
+    expect(topUps.medium).toMatchObject({ credits: 1600, priceCents: 2799 });
+    expect(topUps.large).toMatchObject({ credits: 3800, priceCents: 5999 });
+    expect(topUps.mega).toMatchObject({ credits: 9000, priceCents: 12999 });
 
     // Psychological IDR anchors end in clean .000 rupiah
     expect(formatRegionalPrice(999, "IDR", "id").amount).toBe(185_000);
@@ -33,13 +33,13 @@ describe("Psychological Pricing (USD & IDR), Top-Ups & Zero-Loss Unit Economics"
     expect(formatRegionalPrice(12999, "IDR", "id").amount).toBe(2_389_000);
   });
 
-  it("maintains >57% net contribution margin at 100% credit burn across every paid tier and prevents top-up cannibalization", () => {
+  it("maintains >44% net contribution margin at 100% credit burn across every paid tier and prevents top-up cannibalization", () => {
     for (const plan of plansCatalog) {
       if (plan.code === "explorer") continue;
       for (const interval of ["month", "year"] as const) {
         const econ = evaluatePlanUnitEconomics(plan, interval);
         expect(econ.contributionCents, `${plan.code}/${interval}`).toBeGreaterThan(0);
-        expect(econ.contributionPct, `${plan.code}/${interval}`).toBeGreaterThanOrEqual(57);
+        expect(econ.contributionPct, `${plan.code}/${interval}`).toBeGreaterThanOrEqual(44);
       }
     }
 

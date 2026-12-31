@@ -11,6 +11,11 @@ export type ModelSelectOption = {
   displayName: string;
   endpoint?: string | null;
   subtitle?: string;
+  bestFor?: string;
+  tier?: "draft" | "standard" | "premium";
+  tierLabel?: string;
+  recommended?: boolean;
+  recommendedLabel?: string;
   rightText?: string;
   locked?: boolean;
   lockLabel?: string;
@@ -156,11 +161,19 @@ export function ModelSelectDropdown({
             />
           )}
           <span className={css.triggerMeta}>
-            <span className={css.triggerName}>
-              {loading ? loadingText : selected ? selected.displayName : emptyText}
+            <span className={css.triggerTitleRow}>
+              <span className={css.triggerName}>
+                {loading ? loadingText : selected ? selected.displayName : emptyText}
+              </span>
+              {!compact && !loading && selected?.recommended && selected.recommendedLabel && (
+                <span className={css.recommendedTag}>{selected.recommendedLabel}</span>
+              )}
+              {!compact && !loading && selected?.tierLabel && (
+                <span className={css.tierTag} data-tier={selected.tier}>{selected.tierLabel}</span>
+              )}
             </span>
-            {!compact && !loading && selected?.subtitle && (
-              <span className={css.triggerSub}>{selected.subtitle}</span>
+            {!compact && !loading && (selected?.bestFor || selected?.subtitle) && (
+              <span className={css.triggerSub}>{selected.bestFor ?? selected.subtitle}</span>
             )}
           </span>
         </span>
@@ -203,7 +216,16 @@ export function ModelSelectDropdown({
                     displayName={item.displayName}
                   />
                   <span className={css.optionText}>
-                    <span className={css.optionTitle}>{item.displayName}</span>
+                    <span className={css.optionTitleRow}>
+                      <span className={css.optionTitle}>{item.displayName}</span>
+                      {item.recommended && item.recommendedLabel && (
+                        <span className={css.recommendedTag}>{item.recommendedLabel}</span>
+                      )}
+                      {item.tierLabel && (
+                        <span className={css.tierTag} data-tier={item.tier}>{item.tierLabel}</span>
+                      )}
+                    </span>
+                    {item.bestFor && <span className={css.optionBestFor}>{item.bestFor}</span>}
                     {item.subtitle && <span className={css.optionSub}>{item.subtitle}</span>}
                   </span>
                 </span>

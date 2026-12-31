@@ -133,7 +133,7 @@ export type ModelRegistryEntry = {
 export const MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT = 4_200; // $0.0042 / credit
 
 /**
- * Verified 3-provider model catalog (2026-12-28):
+ * Verified 3-provider model catalog (official provider pricing re-verified 2026-12-31):
  * - Alibaba Cloud Model Studio (Singapore ap-southeast-1): 3 image, 2 video, 3 LLM
  * - Google Vertex AI: 2 image, 4 video, 3 LLM
  * - ElevenLabs Creator: 14 audio + 1 optional per-second lipsync
@@ -372,8 +372,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     provider: "alibaba",
     endpoint: "alibaba/video/happywan",
     tier: "draft",
-    credits: 60,
-    estimatedCostMicroUsd: 250_000,
+    credits: 50,
+    estimatedCostMicroUsd: 206_500,
     sortOrder: 115,
     capabilities: {
       operation: "alibaba_video",
@@ -391,12 +391,12 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
         wireType: "number",
         supportsAutoSplit: true,
       },
-      creditsPerSecond: 12,
-      costMicroUsdPerSecond: 50_000,
+      creditsPerSecond: 10,
+      costMicroUsdPerSecond: 41_300,
       videoRateByResolution: {
-        "480p": { creditsPerSecond: 12, costMicroUsdPerSecond: 50_000 },
-        "720p": { creditsPerSecond: 25, costMicroUsdPerSecond: 100_000 },
-        "1080p": { creditsPerSecond: 50, costMicroUsdPerSecond: 200_000 },
+        "480p": { creditsPerSecond: 10, costMicroUsdPerSecond: 41_300 },
+        "720p": { creditsPerSecond: 20, costMicroUsdPerSecond: 82_500 },
+        "1080p": { creditsPerSecond: 40, costMicroUsdPerSecond: 165_000 },
       },
       chargesVideoReferenceSeconds: true,
       endFrameParam: "last_frame",
@@ -900,8 +900,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     provider: "elevenlabs",
     endpoint: "elevenlabs/sound-generation/eleven_text_to_sound_v3",
     tier: "standard",
-    credits: 15,
-    estimatedCostMicroUsd: 60_000,
+    credits: 10,
+    estimatedCostMicroUsd: 40_000,
     sortOrder: 335,
     capabilities: {
       operation: "sfx",
