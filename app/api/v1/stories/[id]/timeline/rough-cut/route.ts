@@ -9,9 +9,20 @@ const roughCutInput = z.strictObject({
   revision: z.number().int().min(0),
   trimContactShotLead: z.boolean().optional(),
   trimDeadSpace: z.boolean().optional(),
+  trimVisualTailFreeze: z.boolean().optional(),
   tightenV1Gaps: z.boolean().optional(),
   duckBgmUnderDialogue: z.boolean().optional(),
   applyActionSpeedRamp: z.boolean().optional(),
+  applyAudioCrossfades: z.boolean().optional(),
+  cleanCropBurnedText: z.boolean().optional(),
+  applyCinemaPolish: z.boolean().optional(),
+  deSlowMoClips: z.boolean().optional(),
+  beatGrid: z.strictObject({
+    bpm: z.number().min(40).max(240),
+    beatsPerBar: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional(),
+    offsetMs: z.number().int().min(0).max(600_000).optional(),
+    snapV1Cuts: z.boolean().optional(),
+  }).optional(),
 });
 
 export function POST(

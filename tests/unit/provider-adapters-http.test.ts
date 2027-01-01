@@ -464,4 +464,109 @@ describe("ElevenLabs Creator HTTP adapter contracts", () => {
     expect((await readFile(outPath)).toString("utf8")).toBe("ID3vocals-track");
     expect(outcome.kind === "direct_file" && outcome.additionalStems?.some((s) => /instrumental/i.test(s.label))).toBe(true);
   });
+
+  it("enforces Vertex Veo 422 mutual exclusion, sends Vertex Gemini audio inlineData, and routes Alibaba Wan 2.7 to wan2.7-r2v in reference_ingredients mode", async () => {
+    const dir = await makeTempDir();
+    const img1 = join(dir, "ref1.png");
+    const img2 = join(dir, "ref2.png");
+    const endImg = join(dir, "end.png");
+    const outPath = join(dir, "out.mp4");
+    const samplePng = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 60, g: 100, b: 70 } },
+    }).png().toBuffer();
+    await Promise.all([writeFile(img1, samplePng), writeFile(img2, samplePng), writeFile(endImg, samplePng)]);
+
+    // 1. Vertex Veo MUST hard-reject mixing >1 references + endReference before making any outbound call
+    const veoFetch = vi.fn();
+    vi.stubGlobal("fetch", veoFetch);
+    await expect(
+      vertexMediaAdapter.submitOrExecute(
+        fakeDb,
+        {
+          jobId: "job-veo-mixed-1",
+          modelCode: "video-veo-fast-8s",
+          parameters: { prompt: "Walk through courtyard", durationSeconds: 8, aspectRatio: "16:9", resolution: "720p" },
+          references: [
+            { path: img1, mime: "image/png", role: "character_face", label: "Bram" },
+            { path: img2, mime: "image/png", role: "location", label: "Courtyard" },
+          ],
+          endReference: { path: endImg, mime: "image/png" },
+          audioReference: null,
+          videoReference: null,
+        },
+        outPath,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_VIDEO_INPUT_MODE" });
+    expect(veoFetch).not.toHaveBeenCalled();
+
+    // 2. Vertex Gemini Multimodal LLM encodes `audio` as inlineData for Semantic Audio-Visual Audit
+    let vertexAudioBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        vertexAudioBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"bgmLeakDetected":false}' }] } }],
+            usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 20 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const llmRes = await completeVertexLlm(fakeDb, {
+      modelCode: "llm-gemini-flash",
+      jsonMode: true,
+      messages: [
+        {
+          role: "user",
+          content: "Audit audio for leaked background music",
+          audio: [{ mimeType: "audio/mpeg", base64Data: Buffer.from("ID3fakeaudio").toString("base64") }],
+        },
+      ],
+    });
+    expect(llmRes.text).toContain("bgmLeakDetected");
+    const parts = ((vertexAudioBody as { contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string } }> }> } | null)
+      ?.contents?.[0]?.parts ?? []);
+    expect(parts.some((p) => p.inlineData?.mimeType === "audio/mpeg")).toBe(true);
+
+    // 3. Alibaba video-wan-standard routes to wan2.7-r2v in reference_ingredients mode with positional labels
+    let aliPayload: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        aliPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({ output: { task_id: "ali-r2v-task-123" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const aliRes = await alibabaMediaAdapter.submitOrExecute(
+      fakeDb,
+      {
+        jobId: "job-ali-r2v-1",
+        modelCode: "video-wan-standard",
+        parameters: {
+          prompt: "Bram inspects the compass in the stone courtyard",
+          durationSeconds: 5,
+          aspectRatio: "16:9",
+          videoInputMode: "reference_ingredients",
+        },
+        references: [
+          { path: img1, mime: "image/png", role: "character_face", label: "Bram" },
+          { path: img2, mime: "image/png", role: "location", label: "Courtyard" },
+        ],
+        endReference: null,
+        audioReference: null,
+        videoReference: null,
+      },
+      outPath,
+    );
+    expect(aliRes).toMatchObject({ kind: "async_submitted", requestId: "ali-r2v-task-123" });
+    expect((aliPayload as { model?: string } | null)?.model).toBe("wan2.7-r2v");
+    const aliPrompt = String((aliPayload as { input?: { prompt?: string } } | null)?.input?.prompt ?? "");
+    expect(aliPrompt).toContain("Image 1");
+    expect(aliPrompt).toContain("Image 2");
+  });
 });

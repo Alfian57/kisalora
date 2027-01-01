@@ -64,13 +64,22 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
     {!voiceMode && (
       <ShotPreviewActions
         shotId={shot.id}
+        sceneId={shot.sceneId}
+        shotTitle={shot.title}
         shotPrompt={shot.visualPrompt || shot.action || shot.title}
+        shotDurationMs={shot.durationMs}
+        characterVersionId={shot.characterVersionId}
+        characterPosture={shot.production.characterPosture}
+        scaleAnchorNote={shot.production.scaleAnchorNote}
+        cameraAngle={shot.production.cameraAngle}
+        lighting={shot.production.lighting}
         pictureId={shot.production.pictureId}
         videoId={shot.production.videoId}
         previewPictureId={shot.production.previewPictureId}
         previewVideoId={shot.production.previewVideoId}
         editable={editable}
         canGenerate={Boolean(generator) && videoPreviewAllowed}
+        planCode={planCode}
         provider={generator?.provider ?? "mock"}
       />
     )}

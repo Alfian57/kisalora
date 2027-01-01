@@ -12,6 +12,7 @@ const singleAssetFields = new Set([
   "assetId", "imageId", "referenceId", "pictureId", "videoId", "audioId", "coverAssetId",
   "tailFrameAssetId", "endFrameAssetId", "sampleAssetId", "parentAssetId",
   "masterStyleAssetId", "previewPictureId", "previewVideoId", "videoIdAssetId",
+  "masterSheetAssetId", "endAnchorAssetId", "startAnchorAssetId",
 ]);
 const arrayAssetFields = new Set(["takeIds", "referenceImageIds", "videoReferenceIds"]);
 

@@ -76,11 +76,13 @@ export type ReferenceSlot = (typeof referenceSlots)[number];
 const slotReferencePriority: Record<ReferenceSlot, readonly ReferenceSlot[]> = {
   masterSheet: [],
   accessoriesSheet: ["masterSheet"],
+  faceOnly: ["masterSheet"],
 };
 
 const slotTitleMap: Record<ReferenceSlot, string> = {
   masterSheet: "Master Turnaround Sheet",
   accessoriesSheet: "Accessories & Details Sheet",
+  faceOnly: "Face-Only Portrait (Spoiler-Free)",
 };
 
 export function selectCharacterImageModel(
@@ -292,6 +294,17 @@ export async function generateCharacterReferenceSlot(
             .filter(Boolean)
             .join(" ")
             .slice(0, 1900);
+  } else if (input.slot === "faceOnly") {
+    customPrompt = [
+      `1:1 high-resolution Face-Only close-up portrait of ${entry.characterName} on a neutral #808080 gray studio backdrop.`,
+      "Crop cleanly ABOVE THE NECKLINE / COLLAR so zero clothing, jewelry, pendant, satchel strap, or chest accessories appear in frame (spoiler-free facial identity lock).",
+      entry.appearance ? `Facial features & hair: ${entry.appearance.slice(0, 300)}.` : "",
+      extraNotes ? `Notes: ${extraNotes.slice(0, 180)}.` : "",
+      "Natural skin pores, subtle human asymmetry, even soft studio lighting, zero text or watermarks.",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 1900);
   } else if (input.slot === "accessoriesSheet") {
     const itemList = mergedAccessoryItems.length
       ? mergedAccessoryItems.map((item, idx) => `(${idx + 1}) ${item}`).join(", ")
@@ -339,7 +352,7 @@ export async function generateCharacterReferenceSlot(
       ...(mergedAccessoryItems.length && input.slot === "accessoriesSheet"
         ? { accessoryItems: mergedAccessoryItems }
         : {}),
-      aspectRatio: "16:9",
+      aspectRatio: input.slot === "faceOnly" ? "1:1" : "16:9",
       title: `${entry.characterName} · ${slotTitleMap[input.slot]}`.slice(0, 120),
       folder: defaultCharacterFolder(entry.projectLanguage),
     },

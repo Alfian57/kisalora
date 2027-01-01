@@ -115,6 +115,8 @@ export type AutoCameraInput = {
   tone?: string;
   previousAngle?: CameraAnglePreset | null;
   fastPaced?: boolean;
+  locationSpace?: "interior" | "exterior" | "both";
+  axisSide?: "left" | "right";
 };
 
 export type ResolvedCameraDirection = {
@@ -212,12 +214,18 @@ export function resolveAutoCameraDirection(input: AutoCameraInput): ResolvedCame
     angle = alternates[angle] ?? "medium_close_up";
   }
 
+  // Exterior 180-degree same-side axis preservation: avoid random OTS flips on exterior locations
+  const axisSuffix =
+    input.locationSpace === "exterior" || input.axisSide
+      ? `, maintaining consistent same-side 180-degree camera axis${input.axisSide ? ` (${input.axisSide} side)` : ""}`
+      : "";
+
   const angleMeta = CAMERA_ANGLE_MAP.get(angle) ?? CAMERA_ANGLE_CATALOG[0]!;
   return {
     angle,
     movement,
     lens,
-    summary: `${angleMeta.promptPhrase}, ${CAMERA_MOVEMENT_PHRASES[movement]}, ${CAMERA_LENS_PHRASES[lens]}`,
+    summary: `${angleMeta.promptPhrase}, ${CAMERA_MOVEMENT_PHRASES[movement]}, ${CAMERA_LENS_PHRASES[lens]}${axisSuffix}`,
   };
 }
 
@@ -226,6 +234,7 @@ export function buildCameraPromptSnippet(options: {
   angle?: CameraAnglePreset | null;
   movement?: CameraMovementPreset | null;
   lens?: CameraLensPreset | null;
+  axisSide?: "left" | "right" | null;
   fallbackAutoInput?: AutoCameraInput;
 }): string {
   const mode = options.mode ?? "auto";
@@ -245,6 +254,9 @@ export function buildCameraPromptSnippet(options: {
   }
   if (options.lens && options.lens !== "auto") {
     parts.push(CAMERA_LENS_PHRASES[options.lens]);
+  }
+  if (options.axisSide) {
+    parts.push(`same-side 180-degree axis (${options.axisSide} side)`);
   }
   return parts.join(", ");
 }

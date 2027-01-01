@@ -317,13 +317,19 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       };
     }
 
-    // 2. Async Video Generation (wan2.7-i2v / wan2.7-t2v / happywan)
+    // 2. Async Video Generation (wan2.7-i2v / wan2.7-r2v / wan2.7-t2v / happywan)
     if (operation === "alibaba_video") {
       const hasStartImage = input.references.length > 0;
-      const modelId =
-        !hasStartImage && capabilities.secondaryProviderModelId
-          ? capabilities.secondaryProviderModelId
-          : (capabilities.providerModelId ?? "happywan");
+      const baseModelId = capabilities.providerModelId ?? "happywan";
+      const isReferenceMode =
+        input.parameters.videoInputMode === "reference_ingredients"
+        || (input.parameters.videoInputMode === "multi_angle_sequence" && input.references.length > 1 && !input.endReference);
+      const isWanStandard = baseModelId === "wan2.7-i2v";
+      const modelId = !hasStartImage && capabilities.secondaryProviderModelId
+        ? capabilities.secondaryProviderModelId
+        : isWanStandard && isReferenceMode
+          ? "wan2.7-r2v"
+          : baseModelId;
       const duration = resolveEffectiveDurationSeconds(
         capabilities,
         input.parameters.durationSeconds,
@@ -334,26 +340,39 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
 
       const { result: taskId, keyId } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
         const media: Array<{ type: string; url: string }> = [];
+        const positionalNotes: string[] = [];
 
         if (input.references.length > 0) {
-          const firstRaw = await readSafeFileBuffer(input.references[0]!.path, 15_000_000, "alibaba");
-          const firstOpt = await optimizeReferenceImageForProvider(firstRaw, input.references[0]!.mime, { format: "jpeg" });
-          media.push({
-            type: "first_frame",
-            url: `data:${firstOpt.mime};base64,${firstOpt.buffer.toString("base64")}`,
-          });
-
-          for (const extraRef of input.references.slice(1, capabilities.maxReferences ?? 12)) {
-            const raw = await readSafeFileBuffer(extraRef.path, 15_000_000, "alibaba");
-            const opt = await optimizeReferenceImageForProvider(raw, extraRef.mime, { format: "jpeg" });
+          if (modelId === "wan2.7-r2v") {
+            for (const [idx, ref] of input.references.slice(0, capabilities.maxReferences ?? 5).entries()) {
+              const raw = await readSafeFileBuffer(ref.path, 15_000_000, "alibaba");
+              const opt = await optimizeReferenceImageForProvider(raw, ref.mime, { format: "jpeg" });
+              media.push({
+                type: "reference_image",
+                url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              });
+              positionalNotes.push(`Image ${idx + 1} (${ref.role ?? "reference"}${ref.label ? `: ${ref.label}` : ""})`);
+            }
+          } else {
+            const firstRaw = await readSafeFileBuffer(input.references[0]!.path, 15_000_000, "alibaba");
+            const firstOpt = await optimizeReferenceImageForProvider(firstRaw, input.references[0]!.mime, { format: "jpeg" });
             media.push({
-              type: "reference_image",
-              url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              type: "first_frame",
+              url: `data:${firstOpt.mime};base64,${firstOpt.buffer.toString("base64")}`,
             });
+
+            for (const extraRef of input.references.slice(1, capabilities.maxReferences ?? 12)) {
+              const raw = await readSafeFileBuffer(extraRef.path, 15_000_000, "alibaba");
+              const opt = await optimizeReferenceImageForProvider(raw, extraRef.mime, { format: "jpeg" });
+              media.push({
+                type: "reference_image",
+                url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              });
+            }
           }
         }
 
-        if (input.endReference) {
+        if (input.endReference && modelId !== "wan2.7-r2v") {
           const endRaw = await readSafeFileBuffer(input.endReference.path, 15_000_000, "alibaba");
           const endOpt = await optimizeReferenceImageForProvider(endRaw, input.endReference.mime, { format: "jpeg" });
           media.push({
@@ -370,12 +389,15 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
           });
         }
 
-        for (const extraVid of (input.extraVideoReferences ?? []).slice(0, 4)) {
+        for (const [vIdx, extraVid] of (input.extraVideoReferences ?? []).slice(0, 4).entries()) {
           const vidBuf = await readSafeFileBuffer(extraVid.path, 50_000_000, "alibaba");
           media.push({
             type: "reference_video",
             url: `data:${extraVid.mime};base64,${vidBuf.toString("base64")}`,
           });
+          if (modelId === "wan2.7-r2v") {
+            positionalNotes.push(`Video ${vIdx + 1} (motion reference)`);
+          }
         }
 
         for (const extraAud of (input.extraAudioReferences ?? []).slice(0, 4)) {
@@ -385,6 +407,12 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
             url: `data:${extraAud.mime};base64,${audBuf.toString("base64")}`,
           });
         }
+
+        const rawPrompt = input.parameters.prompt ?? "";
+        const finalPrompt =
+          modelId === "wan2.7-r2v" && positionalNotes.length > 0 && !/\bImage 1\b/.test(rawPrompt)
+            ? `References: ${positionalNotes.join("; ")}. ${rawPrompt}`
+            : rawPrompt;
 
         const response = await fetch(
           `${baseUrl}/api/v1/services/aigc/video-generation/video-synthesis`,
@@ -399,7 +427,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
             body: JSON.stringify({
               model: modelId,
               input: {
-                prompt: input.parameters.prompt ?? "",
+                prompt: finalPrompt,
                 ...(media.length > 0 ? { media } : {}),
               },
               parameters: {

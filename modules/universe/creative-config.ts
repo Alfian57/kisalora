@@ -79,6 +79,91 @@ export const characterFieldOverridesSchema = z.strictObject({
 
 export type CharacterFieldOverrides = z.infer<typeof characterFieldOverridesSchema>;
 
+export const culturalGroundingPresets = [
+  "none",
+  "nusantara_urban",
+  "javanese_heritage",
+  "maritime_archipelago",
+  "sea_monsoon_street",
+  "east_asian_modern",
+  "european_historic",
+  "custom",
+] as const;
+
+export type CulturalGroundingPreset = (typeof culturalGroundingPresets)[number];
+
+export const CULTURAL_GROUNDING_CATALOG: ReadonlyArray<{
+  code: CulturalGroundingPreset;
+  labelEn: string;
+  labelId: string;
+  directive: string;
+}> = [
+  {
+    code: "none",
+    labelEn: "None (Project Default)",
+    labelId: "Tidak ada (Bawaan Proyek)",
+    directive: "",
+  },
+  {
+    code: "nusantara_urban",
+    labelEn: "Contemporary Indonesian / Nusantara Urban",
+    labelId: "Urban Nusantara / Indonesia Kontemporer",
+    directive: "Authentic contemporary Indonesian urban texture: warm humid tropical air, weathered tropical stucco and ceramic tile, natural Southeast Asian facial features and warm olive-brown skin undertones, realistic Indonesian neighborhood architecture and street details (no generic Western suburban clichés).",
+  },
+  {
+    code: "javanese_heritage",
+    labelEn: "Nusantara / Javanese Timber & Volcanic Stone Heritage",
+    labelId: "Warisan Kayu Jati & Batu Vulkanik Nusantara",
+    directive: "Authentic Javanese & Nusantara craft materiality: carved aged teakwood joglo beams, porous volcanic andesite stone, hand-dyed soga batik and woven tenun natural drape, warm oil-lamp and diffused tropical veranda daylight (zero pan-Asian fantasy clichés).",
+  },
+  {
+    code: "maritime_archipelago",
+    labelEn: "Maritime Archipelago & Coastal Harbor",
+    labelId: "Kepulauan Maritim & Pelabuhan Pesisir",
+    directive: "Authentic Southeast Asian maritime archipelago setting: salt-weathered ironwood phinisi timber, humid coastal haze, turquoise shallow reef light and monsoon clouds, natural weathered coastal attire and authentic regional faces.",
+  },
+  {
+    code: "sea_monsoon_street",
+    labelEn: "Southeast Asian Monsoon Night Street",
+    labelId: "Jalanan Malam Musim Hujan Asia Tenggara",
+    directive: "Authentic Southeast Asian night street cinema: wet asphalt reflecting warm sodium streetlamps and fluorescent warung interiors, misty tropical rain humidity, corrugated awnings, natural local wardrobe and unexaggerated everyday silhouettes.",
+  },
+  {
+    code: "east_asian_modern",
+    labelEn: "Contemporary East Asian Cinema",
+    labelId: "Sinema Asia Timur Modern",
+    directive: "Grounded contemporary East Asian cinematography: clean overcast daylight, lived-in concrete and cedar interiors, subtle neutral film tones, authentic everyday wardrobe and natural unairbrushed facial features.",
+  },
+  {
+    code: "european_historic",
+    labelEn: "Historic European Cobblestone & Stone",
+    labelId: "Eropa Historis & Arsitektur Batu",
+    directive: "Authentic historic European film craft: lime-plaster and weathered limestone walls, northern overcast soft window light, period-accurate heavy wool and linen weaves, grounded natural skin tones.",
+  },
+  {
+    code: "custom",
+    labelEn: "Custom Cultural Grounding Note",
+    labelId: "Catatan Latar Budaya Kustom",
+    directive: "",
+  },
+];
+
+export const pronunciationEntrySchema = z.strictObject({
+  term: z.string().trim().min(1).max(80),
+  phonetic: z.string().trim().min(1).max(120),
+});
+export type PronunciationEntry = z.infer<typeof pronunciationEntrySchema>;
+
+export const imageEngineLockSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  lockedModelCode: z.string().trim().max(40).nullable().default(null),
+  lockedProvider: z.enum(["vertex", "alibaba"]).nullable().default(null),
+  enforceOnScene: z.boolean().default(true),
+  colorGrainProfile: z.string().trim().max(240).default(""),
+});
+
+export type ImageEngineLock = z.infer<typeof imageEngineLockSchema>;
+
 export const universeCreativeConfigSchema = z.strictObject({
   themePreset: z.enum(themePresetIds).default("custom"),
   visualStyleDirective: z.string().trim().max(600).default(""),
@@ -99,6 +184,16 @@ export const universeCreativeConfigSchema = z.strictObject({
   sceneTones: z.array(customTaxonomyItemSchema).max(24).default([]),
   sceneStateFields: z.array(customWorldSectionTemplateSchema).max(12).default([]),
   masterStyleAssetId: z.uuid().nullable().default(null),
+  culturalGroundingPreset: z.enum(culturalGroundingPresets).default("none"),
+  culturalGroundingCustom: z.string().trim().max(320).default(""),
+  pronunciationLexicon: z.array(pronunciationEntrySchema).max(64).default([]),
+  imageEngineLock: imageEngineLockSchema.default({
+    enabled: false,
+    lockedModelCode: null,
+    lockedProvider: null,
+    enforceOnScene: true,
+    colorGrainProfile: "",
+  }),
   filmmakingDefaults: z.strictObject({
     headlessSheetDefault: z.boolean().default(true),
     organicRealismDefault: z.boolean().default(true),
@@ -1909,6 +2004,49 @@ export function normalizeCreativeConfig(raw?: UniverseCreativeConfig | null): No
   const parsed = universeCreativeConfigSchema.safeParse(raw ?? {});
   if (parsed.success) return parsed.data;
   return universeCreativeConfigSchema.parse({});
+}
+
+export function resolveCulturalGroundingDirective(config: NormalizedCreativeConfig | null | undefined): string | undefined {
+  if (!config) return undefined;
+  if (config.culturalGroundingPreset === "custom") {
+    return config.culturalGroundingCustom.trim() || undefined;
+  }
+  const found = CULTURAL_GROUNDING_CATALOG.find((c) => c.code === config.culturalGroundingPreset);
+  return found?.directive || undefined;
+}
+
+/**
+ * Returns true when a universe uses a 2D anime / hand-drawn / cel-shaded visual style
+ * so photorealistic skin-pore tokens are suppressed and 2D cel-shading locks engage instead.
+ */
+export function is2dStylizedCreativeConfig(
+  config: NormalizedCreativeConfig | null | undefined,
+  genre = "",
+): boolean {
+  if (config?.themePreset === "anime") return true;
+  const text = `${config?.visualStyleDirective ?? ""} ${genre}`.toLowerCase();
+  return /\b(?:anime|2d\s+animat|cel[- ]?shad|hand[- ]?drawn|ghibli|manga|webtoon|komik|2d\s+illustrat)\b/i.test(text);
+}
+
+/**
+ * Applies a universe's pronunciation dictionary strictly to outbound TTS text
+ * without modifying the creator's displayed Storyboard dialogue or C1 subtitles.
+ */
+export function applyPronunciationLexicon(
+  text: string,
+  lexicon: readonly PronunciationEntry[] | undefined,
+): string {
+  if (!text.trim() || !lexicon?.length) return text;
+  const ordered = [...lexicon]
+    .filter((entry) => entry.term.trim().length > 0 && entry.phonetic.trim().length > 0)
+    .sort((a, b) => b.term.length - a.term.length);
+  let out = text;
+  for (const entry of ordered) {
+    const escaped = entry.term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
+    out = out.replace(regex, entry.phonetic);
+  }
+  return out;
 }
 
 export function effectiveUniverseSpectrumAxes(

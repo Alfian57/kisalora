@@ -189,6 +189,7 @@ export async function sliceAndLinkSheetOutputs(
     sheetTitle: string;
     folder: string;
     characterVersionId?: string;
+    variantShotId?: string;
     syntheticPolicyVersion?: string | null;
     sheetLayout: {
       cols: number;
@@ -415,6 +416,35 @@ export async function sliceAndLinkSheetOutputs(
             .set({ referenceId: panelId })
             .where(eq(worldRecordVersions.id, latest.id));
         }
+      }
+    }
+
+    // 4) Attach 4-Up Keyframe Variants directly into shot.production.takeIds for immediate comparison & promotion
+    if (input.variantShotId && createdPanelIds.length > 0 && !shotIds.length) {
+      const [shotRow] = await tx
+        .select({ id: shots.id, storyId: scenes.storyId, production: shots.production })
+        .from(shots)
+        .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+        .innerJoin(stories, eq(stories.id, scenes.storyId))
+        .where(
+          and(
+            eq(shots.id, input.variantShotId),
+            eq(stories.universeId, input.universeId),
+            isNull(shots.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (shotRow) {
+        const existingTakes = shotRow.production?.takeIds ?? [];
+        const mergedTakes = [...new Set([...existingTakes, ...createdPanelIds])].slice(0, 16);
+        await tx
+          .update(shots)
+          .set({ production: { ...(shotRow.production ?? {}), takeIds: mergedTakes } })
+          .where(eq(shots.id, shotRow.id));
+        await tx
+          .update(stories)
+          .set({ revision: sql`${stories.revision} + 1`, updatedAt: input.now })
+          .where(eq(stories.id, shotRow.storyId));
       }
     }
 

@@ -97,6 +97,7 @@ export type RetrieveContextInput = {
   locationVersionId?: string | null;
   worldRecordId?: string | null;
   kind?: "image" | "video" | "llm" | "audio";
+  videoInputMode?: "start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only";
   relayAssetId?: string | null;
   maxLoreEntries?: number;
   maxReferences?: number;
@@ -364,11 +365,31 @@ export async function retrieveUniverseContext(
     const storyState = resolvedStoryId
       ? version.profile?.states?.find((st) => st.storyId === resolvedStoryId)
       : undefined;
+    const activeScenePos = resolvedScene?.position ?? null;
+    const activeStateVariant = (version.profile?.stateVariants ?? []).find((variant) => {
+      if (variant.storyId && resolvedStoryId && variant.storyId !== resolvedStoryId) return false;
+      if (variant.storyId && !resolvedStoryId) return false;
+      if (activeScenePos !== null) {
+        if (typeof variant.fromScenePosition === "number" && activeScenePos < variant.fromScenePosition) return false;
+        if (typeof variant.toScenePosition === "number" && activeScenePos > variant.toScenePosition) return false;
+      }
+      return true;
+    });
     const enrichedProfile: Record<string, unknown> = {
       ...(version.profile as Record<string, unknown>),
       ...(storyState?.outfit ? { outfit: storyState.outfit } : {}),
       ...(storyState?.emotion ? { activeEmotion: storyState.emotion } : {}),
       ...(storyState?.condition ? { activeCondition: storyState.condition } : {}),
+      ...(activeStateVariant
+        ? {
+            _activeVariantId: activeStateVariant.id,
+            _activeVariantName: activeStateVariant.name,
+            _activeVariantMasterSheetId: activeStateVariant.masterSheetAssetId ?? undefined,
+            _excludedAccessories: activeStateVariant.excludedAccessories,
+            _includedAccessories: activeStateVariant.includedAccessories,
+            _negativeLockText: activeStateVariant.negativeLockText ?? undefined,
+          }
+        : {}),
     };
     selectedCharacters.push({
       id: character.id,
@@ -592,7 +613,16 @@ export async function retrieveUniverseContext(
   selectedLocations.sort((a, b) => Number(b.versionId === effectiveLocationVersionId) - Number(a.versionId === effectiveLocationVersionId)
     || a.versionId.localeCompare(b.versionId));
   const referenceIds = [...new Set([
-    previousTailFrameId, resolvedShot?.production.pictureId, ...selectedCharacters.flatMap((ch) => [ch.imageId, ...ch.slots.map((slot) => slot.assetId)]),
+    previousTailFrameId, resolvedShot?.production.pictureId,
+    ...selectedCharacters.flatMap((ch) => {
+      const variantMaster = typeof ch.profile._activeVariantMasterSheetId === "string"
+        ? ch.profile._activeVariantMasterSheetId
+        : null;
+      const slices = Array.isArray(ch.profile.accessorySlices)
+        ? (ch.profile.accessorySlices as Array<{ assetId?: string }>).map((s) => s.assetId ?? null)
+        : [];
+      return [ch.imageId, variantMaster, ...ch.slots.map((slot) => slot.assetId), ...slices];
+    }),
     ...selectedLocations.map((loc) => loc.imageId), ...props.map((prop) => prop.referenceId),
   ].filter((id): id is string => Boolean(id)))];
   const valid = referenceIds.length ? await db.select({ id: storedImages.id }).from(storedImages).where(and(
@@ -603,6 +633,13 @@ export async function retrieveUniverseContext(
   for (const ch of selectedCharacters) {
     ch.slots = ch.slots.filter((slot) => approved.has(slot.assetId));
     if (ch.imageId && !approved.has(ch.imageId)) ch.imageId = null;
+    if (typeof ch.profile._activeVariantMasterSheetId === "string" && !approved.has(ch.profile._activeVariantMasterSheetId)) {
+      delete ch.profile._activeVariantMasterSheetId;
+    }
+    if (Array.isArray(ch.profile.accessorySlices)) {
+      ch.profile.accessorySlices = (ch.profile.accessorySlices as Array<{ assetId?: string }>)
+        .filter((s) => Boolean(s.assetId && approved.has(s.assetId)));
+    }
   }
   for (const loc of selectedLocations) if (loc.imageId && !approved.has(loc.imageId)) loc.imageId = null;
   for (const prop of props) if (prop.referenceId && !approved.has(prop.referenceId)) prop.referenceId = null;
@@ -612,21 +649,41 @@ export async function retrieveUniverseContext(
     && approved.has(resolvedShot.production.pictureId)
     && await relayDepth(db, input.universeId, resolvedShot.production.pictureId) < MAX_RELAY_GENERATIONS
     ? resolvedShot.production.pictureId : null;
-  const castResult = currentPicture ? {
-    references: [{ assetId: currentPicture, role: "keyframe" as const, label: resolvedShot?.title ?? "Shot keyframe", reason: "Approved current shot composition" }],
-    assetIds: [currentPicture],
-  } : castReferencesForShot({
-    directionText: queryText,
-    explicitCameraAngle: resolvedShot?.production.cameraAngle ?? resolvedScene?.cameraAngle ?? null,
-    maxReferences: input.maxReferences ?? 6,
-    previousTailFrameId,
-    previousTailFrameLabel,
-    relayOnly: Boolean(resolvedShot),
-    sceneComposition: Boolean(resolvedShot || resolvedScene),
-    characters: selectedCharacters.slice(0, Math.max(4, effectiveCharIds.size)),
-    locations: selectedLocations.slice(0, 2),
-    props: props.slice(0, 3),
-  });
+  const allowMultiVideoIngredients =
+    input.kind === "video"
+    && (input.videoInputMode === "reference_ingredients" || input.videoInputMode === "multi_angle_sequence")
+    && (input.maxReferences ?? 1) > 1;
+  let castResult: { references: CastReferenceItem[]; assetIds: string[] };
+  if (currentPicture && !allowMultiVideoIngredients) {
+    castResult = {
+      references: [{ assetId: currentPicture, role: "keyframe" as const, label: resolvedShot?.title ?? "Shot keyframe", reason: "Approved current shot composition" }],
+      assetIds: [currentPicture],
+    };
+  } else {
+    const baseCast = castReferencesForShot({
+      directionText: queryText,
+      explicitCameraAngle: resolvedShot?.production.cameraAngle ?? resolvedScene?.cameraAngle ?? null,
+      maxReferences: Math.max(1, (input.maxReferences ?? 6) - (currentPicture ? 1 : 0)),
+      previousTailFrameId: currentPicture ? null : previousTailFrameId,
+      previousTailFrameLabel,
+      relayOnly: Boolean(resolvedShot) && !allowMultiVideoIngredients,
+      sceneComposition: Boolean(resolvedShot || resolvedScene),
+      characters: selectedCharacters.slice(0, Math.max(4, effectiveCharIds.size)),
+      locations: selectedLocations.slice(0, 2),
+      props: props.slice(0, 3),
+    });
+    if (currentPicture) {
+      const seen = new Set([currentPicture]);
+      const extraRefs = baseCast.references.filter((ref) => !seen.has(ref.assetId));
+      const combined = [
+        { assetId: currentPicture, role: "keyframe" as const, label: resolvedShot?.title ?? "Shot keyframe", reason: "Approved start-frame / primary shot composition" },
+        ...extraRefs,
+      ].slice(0, input.maxReferences ?? 6);
+      castResult = { references: combined, assetIds: combined.map((r) => r.assetId) };
+    } else {
+      castResult = baseCast;
+    }
+  }
 
   return {
     universeName: universe.name,

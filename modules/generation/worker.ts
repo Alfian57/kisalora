@@ -31,7 +31,7 @@ import { ApiError } from "@/lib/api-error";
 import { fetchSafePublicHttps } from "@/lib/net/ssrf";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
-import { assetFiles, commitStagedAsset, deleteAssetObject, materializeAsset } from "@/modules/asset/storage";
+import { assetFiles, commitStagedAsset, createScratchFilePath, deleteAssetObject, materializeAsset } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { configuredModelCost, settleProviderSpendForJob } from "./budget";
@@ -52,6 +52,7 @@ import type { ExtractedStemFile } from "./providers/types";
 import { releaseGeneration } from "./service";
 import { moderateContent, ModerationError, CONTENT_POLICY_VERSION } from "./moderation";
 import { assertRestrictedMediaInputs, assertPermittedVoiceIds, mediaHasSyntheticProvenance, LIVE_SYNTHETIC_POLICY, MOCK_SYNTHETIC_POLICY } from "./content-policy";
+import { compositeFacePatchZeroDrift, compositeMaskInpaintZeroDrift } from "./face-patch-core";
 import { sliceAndLinkSheetOutputs } from "./sheet-slicer";
 
 export const generationQueue = "generation-media";
@@ -328,7 +329,7 @@ async function executeLiveProviderMedia(
   provider: ActiveAiProvider,
   claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>,
   input: GenerationInput,
-  references: Array<{ path: string; mime: string }>,
+  references: Array<{ path: string; mime: string; role?: string; label?: string }>,
   endReference: { path: string; mime: string } | null,
   audioReference: { path: string; mime: string } | null,
   videoReference: { path: string; mime: string } | null,
@@ -675,15 +676,25 @@ export async function processGeneration(db: Database, id: string) {
       ...(input.parameters.audioReferenceIds ?? []),
     ];
     const refRows = allLookupIds.length
-      ? await db.select({ id: storedImages.id, mime: storedImages.mime }).from(storedImages)
+      ? await db.select({ id: storedImages.id, mime: storedImages.mime, assetType: storedImages.assetType }).from(storedImages)
           .where(inArray(storedImages.id, allLookupIds))
       : [];
     const mimeById = new Map(refRows.map((r) => [r.id, r.mime ?? "image/png"]));
-    const resolvedRefs: Array<{ path: string; mime: string }> = [];
+    const assetTypeById = new Map(refRows.map((r) => [r.id, r.assetType]));
+    const roleByAssetId = new Map(
+      (input.parameters.referenceRoles ?? []).map((r) => [r.assetId, r]),
+    );
+    const resolvedRefs: Array<{ path: string; mime: string; role?: string; label?: string }> = [];
     for (const refId of input.referenceIds) {
       const mat = await materializeAsset(claim.ownerUserId, claim.universeId, "image", refId);
       materializedCleanups.push(mat.cleanup);
-      resolvedRefs.push({ path: mat.path, mime: mimeById.get(refId) ?? "image/png" });
+      const binding = roleByAssetId.get(refId);
+      resolvedRefs.push({
+        path: mat.path,
+        mime: mimeById.get(refId) ?? "image/png",
+        role: binding?.role,
+        label: binding?.label,
+      });
     }
     let endReference: { path: string; mime: string } | null = null;
     if (input.endReferenceId) {
@@ -693,9 +704,27 @@ export async function processGeneration(db: Database, id: string) {
     }
     let audioReference: { path: string; mime: string } | null = null;
     if (input.audioReferenceId) {
-      const mat = await materializeAsset(claim.ownerUserId, claim.universeId, "audio", input.audioReferenceId);
+      const refKind = assetTypeById.get(input.audioReferenceId) === "video" ? "video" : "audio";
+      const mat = await materializeAsset(claim.ownerUserId, claim.universeId, refKind, input.audioReferenceId);
       materializedCleanups.push(mat.cleanup);
-      audioReference = { path: mat.path, mime: mimeById.get(input.audioReferenceId) ?? "audio/mpeg" };
+      if (refKind === "video") {
+        // Extract embedded audio track from video clip for ElevenLabs Audio Isolation
+        const extractedAudioPath = await createScratchFilePath(`kisalora-extract-${randomUUID()}.mp3`);
+        await execFile(
+          "ffmpeg",
+          [
+            "-nostdin", "-y", "-protocol_whitelist", "file,pipe",
+            "-i", mat.path, "-vn", "-acodec", "libmp3lame", "-q:a", "3", extractedAudioPath,
+          ],
+          { timeout: 30_000, maxBuffer: 512_000 },
+        );
+        materializedCleanups.push(async () => {
+          await rm(extractedAudioPath, { force: true }).catch(() => undefined);
+        });
+        audioReference = { path: extractedAudioPath, mime: "audio/mpeg" };
+      } else {
+        audioReference = { path: mat.path, mime: mimeById.get(input.audioReferenceId) ?? "audio/mpeg" };
+      }
     }
     let videoReference: { path: string; mime: string } | null = null;
     if (input.videoReferenceId) {
@@ -743,6 +772,71 @@ export async function processGeneration(db: Database, id: string) {
         .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
     }
 
+    const applyZeroDriftPostComposite = async (
+      stagedPath: string,
+      currentData: { bytes: number; sha256: string },
+      currentMeta: OutputMetadata,
+    ): Promise<{ bytes: number; sha256: string; metadata: OutputMetadata }> => {
+      if (input.kind !== "image") return { ...currentData, metadata: currentMeta };
+      if (input.parameters.facePatchBox && input.parameters.zeroDriftComposite) {
+        const origMat = await materializeAsset(
+          claim.ownerUserId,
+          claim.universeId,
+          "image",
+          input.parameters.facePatchBox.sourceAssetId,
+        );
+        try {
+          const composited = await compositeFacePatchZeroDrift(
+            origMat.path,
+            stagedPath,
+            {
+              x: input.parameters.facePatchBox.x,
+              y: input.parameters.facePatchBox.y,
+              size: input.parameters.facePatchBox.size,
+              featherPx: input.parameters.facePatchBox.featherPx,
+            },
+          );
+          if (composited.bytes <= input.limit) {
+            await writeFile(stagedPath, composited.buffer, { mode: 0o640 });
+            return {
+              bytes: composited.bytes,
+              sha256: composited.sha256,
+              metadata: {
+                assetType: "image",
+                mime: composited.mime,
+                width: composited.width,
+                height: composited.height,
+                durationMs: null,
+              },
+            };
+          }
+        } finally {
+          await origMat.cleanup();
+        }
+      } else if (input.parameters.inpaintMaskAssetId && maskReference && primaryRefPath) {
+        const composited = await compositeMaskInpaintZeroDrift(
+          primaryRefPath,
+          stagedPath,
+          maskReference.path,
+        );
+        if (composited.bytes <= input.limit) {
+          await writeFile(stagedPath, composited.buffer, { mode: 0o640 });
+          return {
+            bytes: composited.bytes,
+            sha256: composited.sha256,
+            metadata: {
+              assetType: "image",
+              mime: composited.mime,
+              width: composited.width,
+              height: composited.height,
+              durationMs: null,
+            },
+          };
+        }
+      }
+      return { ...currentData, metadata: currentMeta };
+    };
+
     if (isActiveAiProvider(input.providerMode)) {
       const outcome = await executeLiveProviderMedia(
         db,
@@ -759,7 +853,7 @@ export async function processGeneration(db: Database, id: string) {
       if (outcome.additionalStems?.length) {
         extraStemTemps = outcome.additionalStems;
       }
-      const fileData = outcome.kind === "url"
+      const rawFileData = outcome.kind === "url"
         ? await downloadProviderMediaFile(
             input.providerMode,
             outcome.url,
@@ -768,9 +862,10 @@ export async function processGeneration(db: Database, id: string) {
             outcome.authBearerToken,
           )
         : { bytes: outcome.bytes, sha256: outcome.sha256 };
-      const metadata = await probeOutput(temporary, input.kind);
-      await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: metadata.mime }] });
-      await saveOutput(db, claim, input, output, temporary, fileData.bytes, fileData.sha256, metadata, extraStemTemps);
+      const rawMetadata = await probeOutput(temporary, input.kind);
+      const finalized = await applyZeroDriftPostComposite(temporary, rawFileData, rawMetadata);
+      await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: finalized.metadata.mime }] });
+      await saveOutput(db, claim, input, output, temporary, finalized.bytes, finalized.sha256, finalized.metadata, extraStemTemps);
     } else {
       const mockRegistry = getModelRegistryEntry(input.modelCode);
       if (mockRegistry) {
@@ -837,7 +932,12 @@ export async function processGeneration(db: Database, id: string) {
       if (!file.size || file.size > input.limit) throw new Error("Generated media exceeds the storage reservation.");
       const hash = createHash("sha256");
       for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporary)) hash.update(chunk);
-      await saveOutput(db, claim, input, output, temporary, file.size, hash.digest("hex"), metadata);
+      const finalizedMock = await applyZeroDriftPostComposite(
+        temporary,
+        { bytes: file.size, sha256: hash.digest("hex") },
+        metadata,
+      );
+      await saveOutput(db, claim, input, output, temporary, finalizedMock.bytes, finalizedMock.sha256, finalizedMock.metadata);
     }
   } catch (error) {
     console.error("[generation] Job processing error.", { jobId: id, ...safeWorkerError(error) });
@@ -1155,7 +1255,7 @@ async function saveOutput(
       }
     }
 
-    if (input.kind === "video" && input.shotId && (input.parameters.multiTakeBatchId || input.parameters.autoChunkPlan)) {
+    if ((input.kind === "video" || input.kind === "image") && input.shotId && (input.parameters.multiTakeBatchId || input.parameters.autoChunkPlan)) {
       const [shotRow] = await tx
         .select({ id: shots.id, storyId: scenes.storyId, production: shots.production })
         .from(shots)
@@ -1212,6 +1312,7 @@ async function saveOutput(
             sheetTitle: committedInfo.derivedTitle,
             folder: committedInfo.defaultFolder,
             characterVersionId: input.parameters.characterVersionId,
+            variantShotId: input.shotId && !input.parameters.sheetLayout?.shotIds?.length ? input.shotId : undefined,
             syntheticPolicyVersion: committedInfo.syntheticPolicyVersion,
             sheetLayout: input.parameters.sheetLayout!,
             now: committedInfo.now,

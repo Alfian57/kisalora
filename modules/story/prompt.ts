@@ -32,19 +32,28 @@ function formatLabeledState(state: SceneState | undefined | null): string {
 export function buildShotDirectionSummary(
   shot: typeof shots.$inferSelect,
   scene: typeof scenes.$inferSelect,
-  options?: { effectiveBeforeState?: SceneState; continuityWeave?: string },
+  options?: {
+    effectiveBeforeState?: SceneState;
+    continuityWeave?: string;
+    locationSpace?: "interior" | "exterior" | "both";
+    axisSide?: "left" | "right" | null;
+  },
 ): string {
   const camera = shot.production;
   const resolvedMode = camera.cameraAngleMode ?? scene.cameraAngleMode ?? "auto";
   const resolvedAngle = camera.cameraAngle ?? scene.cameraAngle ?? null;
+  const resolvedAxisSide = camera.spatialBlocking?.axisSide ?? options?.axisSide ?? null;
   const structuredCamera = buildCameraPromptSnippet({
     mode: resolvedMode,
     angle: resolvedAngle,
     movement: camera.cameraMovement ?? null,
     lens: camera.cameraLens ?? null,
+    axisSide: resolvedAxisSide,
     fallbackAutoInput: {
       action: shot.visualPrompt?.trim() || shot.action,
       shotIndex: Math.max(0, (shot.position ?? 1) - 1),
+      locationSpace: options?.locationSpace,
+      axisSide: resolvedAxisSide ?? undefined,
     },
   });
   const cameraBlock = [

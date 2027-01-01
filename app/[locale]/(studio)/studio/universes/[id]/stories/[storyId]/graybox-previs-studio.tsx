@@ -10,16 +10,27 @@ import workspace from "@/app/workspace.module.css";
 import dialogStyles from "@/app/dialog.module.css";
 import controls from "./graybox-previs.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { ShotSpatialBlocking, SpatialStageLayout } from "@/modules/story/spatial-math";
 
-type MotionPreset = "orbit" | "dolly" | "push_in" | "handheld_chase";
+type MotionPreset = "orbit" | "dolly" | "push_in" | "handheld_chase" | "manual_still";
+
+const LENS_FOV_MAP: Record<string, number> = {
+  "24mm": 64,
+  "35mm": 48,
+  "50mm": 36,
+  "85mm": 24,
+  "135mm": 16,
+};
 
 export function GrayboxPrevisStudio({
   open,
   universeId,
+  shotId,
   onClose,
 }: {
   open: boolean;
   universeId: string;
+  shotId?: string;
   onClose: () => void;
 }) {
   const isId = useLocale() === "id";
@@ -28,22 +39,46 @@ export function GrayboxPrevisStudio({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [preset, setPreset] = useState<MotionPreset>("orbit");
+  const [lensMm, setLensMm] = useState<"24mm" | "35mm" | "50mm" | "85mm" | "135mm">("35mm");
+  const [manualYaw, setManualYaw] = useState(0);
+  const [manualHeight, setManualHeight] = useState(1.8);
+  const [manualDist, setManualDist] = useState(6.5);
   const [handheldGrit, setHandheldGrit] = useState(true);
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [actorSpacing, setActorSpacing] = useState(2.2);
+  const [stageLayout, setStageLayout] = useState<SpatialStageLayout | null>(null);
+  const [shotBlocking, setShotBlocking] = useState<ShotSpatialBlocking | null>(null);
   const [recording, setRecording] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   const presetRef = useRef<MotionPreset>(preset);
+  const lensRef = useRef(lensMm);
+  const manualRef = useRef({ yaw: manualYaw, height: manualHeight, dist: manualDist });
   const gritRef = useRef(handheldGrit);
   const spacingRef = useRef(actorSpacing);
   const gyroOffsetRef = useRef({ yaw: 0, pitch: 0 });
 
   useEffect(() => {
     presetRef.current = preset;
+    lensRef.current = lensMm;
+    manualRef.current = { yaw: manualYaw, height: manualHeight, dist: manualDist };
     gritRef.current = handheldGrit;
     spacingRef.current = actorSpacing;
-  }, [preset, handheldGrit, actorSpacing]);
+  }, [preset, lensMm, manualYaw, manualHeight, manualDist, handheldGrit, actorSpacing]);
+
+  useEffect(() => {
+    if (!open || !shotId) return;
+    let active = true;
+    fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/spatial-stage`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { data?: { spatialStage?: SpatialStageLayout | null; spatialBlocking?: ShotSpatialBlocking | null } } | null) => {
+        if (!active || !json?.data) return;
+        setStageLayout(json.data.spatialStage ?? null);
+        setShotBlocking(json.data.spatialBlocking ?? null);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open, shotId]);
 
   useEffect(() => {
     if (!open || !gyroEnabled) return;
@@ -101,10 +136,27 @@ export function GrayboxPrevisStudio({
       ground.rotation.x = -Math.PI / 2;
       scene.add(ground);
 
-      // Spatial anchor block (center landmark)
-      const anchor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.0), anchorMat);
-      anchor.position.set(0, 0.55, 0);
-      scene.add(anchor);
+      // Build matte #808080 architectural blocks from persistent spatialStage landmarks if available
+      if (stageLayout && stageLayout.landmarks.length > 0) {
+        const scaleX = (stageLayout.widthMeters ?? 30) / 100;
+        const scaleZ = (stageLayout.depthMeters ?? 30) / 100;
+        for (const lm of stageLayout.landmarks) {
+          const w = Math.max(0.6, lm.width * scaleX);
+          const d = Math.max(0.6, lm.depth * scaleZ);
+          const h = Math.max(0.6, Math.min(12, lm.height));
+          const geom = lm.blocksCamera
+            ? new THREE.CylinderGeometry(w * 0.45, w * 0.5, h, 14)
+            : new THREE.BoxGeometry(w, h, d);
+          const mesh = new THREE.Mesh(geom, anchorMat);
+          mesh.position.set((lm.x - 50) * scaleX, h / 2, (lm.y - 50) * scaleZ);
+          scene.add(mesh);
+        }
+      } else {
+        // Default spatial anchor block (center landmark)
+        const anchor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.0), anchorMat);
+        anchor.position.set(0, 0.55, 0);
+        scene.add(anchor);
+      }
 
       // Pure gray actor blocks (body + head)
       const actorA = new THREE.Group();
@@ -126,14 +178,37 @@ export function GrayboxPrevisStudio({
       const startTime = performance.now();
       function animate(now: number) {
         if (disposed) return;
+        const targetFov = LENS_FOV_MAP[lensRef.current] ?? 45;
+        if (camera.fov !== targetFov) {
+          camera.fov = targetFov;
+          camera.updateProjectionMatrix();
+        }
         const t = ((now - startTime) / 1000) % 4;
         const p = t / 4;
         const sp = spacingRef.current;
-        actorA.position.set(-sp * 0.5, 0, 0.4);
-        actorB.position.set(sp * 0.5, 0, -0.35);
+        if (shotBlocking?.actors?.[0] && stageLayout) {
+          const sx = (stageLayout.widthMeters ?? 30) / 100;
+          const sz = (stageLayout.depthMeters ?? 30) / 100;
+          actorA.position.set((shotBlocking.actors[0].x - 50) * sx, 0, (shotBlocking.actors[0].y - 50) * sz);
+          actorB.visible = Boolean(shotBlocking.actors[1]);
+          if (shotBlocking.actors[1]) {
+            actorB.position.set((shotBlocking.actors[1].x - 50) * sx, 0, (shotBlocking.actors[1].y - 50) * sz);
+          }
+        } else {
+          actorA.position.set(-sp * 0.5, 0, 0.4);
+          actorB.visible = true;
+          actorB.position.set(sp * 0.5, 0, -0.35);
+        }
 
         const mode = presetRef.current;
-        if (mode === "orbit") {
+        if (mode === "manual_still") {
+          const rad = (manualRef.current.yaw * Math.PI) / 180;
+          camera.position.set(
+            Math.sin(rad) * manualRef.current.dist,
+            manualRef.current.height,
+            Math.cos(rad) * manualRef.current.dist,
+          );
+        } else if (mode === "orbit") {
           const angle = -Math.PI * 0.35 + p * Math.PI * 0.7;
           camera.position.set(Math.sin(angle) * 6.5, 2.1, Math.cos(angle) * 6.5);
         } else if (mode === "dolly") {
@@ -144,7 +219,7 @@ export function GrayboxPrevisStudio({
           camera.position.set(-2.5 + p * 5.0, 1.65 + Math.sin(p * Math.PI) * 0.35, 5.8 - p * 2.0);
         }
 
-        if (gritRef.current) {
+        if (gritRef.current && mode !== "manual_still") {
           camera.position.x += Math.sin(now * 0.011) * 0.06;
           camera.position.y += Math.cos(now * 0.017) * 0.05;
         }
@@ -171,7 +246,40 @@ export function GrayboxPrevisStudio({
       disposed = true;
       cleanup?.();
     };
-  }, [open]);
+  }, [open, stageLayout, shotBlocking]);
+
+  async function exportGeometryStillPng() {
+    const canvas = canvasRef.current;
+    if (!canvas || recording || uploading) return;
+    setUploading(true);
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("PNG export failed");
+      const form = new FormData();
+      form.append("file", new File([blob], `graybox-geometry-${Date.now()}.png`, { type: "image/png" }));
+      form.append("title", `3D Gray-Box Still (${lensMm} · ${preset})`);
+      form.append("folder", "Blocking & Previs");
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/uploads`, {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menyimpan still geometri 3D." : "Failed to save 3D geometry still.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? "Still Geometri 3D 16:9 (#808080) tersimpan di Media Library (0 kredit)! Gunakan sebagai panduan struktur keyframe."
+          : "16:9 3D Geometry Still (#808080) saved to Media Library (0 credits)! Use as keyframe structural guide.",
+      );
+      router.refresh();
+      onClose();
+    } catch {
+      notifyError(isId ? "Gagal mengekspor PNG 3D." : "Failed to export 3D PNG.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function recordAndUploadPrevis() {
     const canvas = canvasRef.current;
@@ -251,8 +359,35 @@ export function GrayboxPrevisStudio({
               <option value="dolly">{isId ? "Gerak menyamping" : "Lateral dolly"}</option>
               <option value="push_in">{isId ? "Gerak mendekat" : "Push in"}</option>
               <option value="handheld_chase">{isId ? "Mengikuti subjek" : "Handheld tracking"}</option>
+              <option value="manual_still">{isId ? "Kamera Bebas (Still 3D)" : "Free Camera (3D Still)"}</option>
             </select>
           </label>
+          <label>
+            <FieldCaption>{isId ? "Lensa (FOV)" : "Focal Length (FOV)"}</FieldCaption>
+            <select value={lensMm} disabled={busy} onChange={(e) => setLensMm(e.target.value as typeof lensMm)}>
+              <option value="24mm">24mm (Wide)</option>
+              <option value="35mm">35mm (Cinema)</option>
+              <option value="50mm">50mm (Natural)</option>
+              <option value="85mm">85mm (Portrait)</option>
+              <option value="135mm">135mm (Telephoto)</option>
+            </select>
+          </label>
+          {preset === "manual_still" && (
+            <>
+              <label className={controls.range}>
+                <span>{isId ? "Sudut Orbit" : "Orbit Angle"} <strong>{`${manualYaw}°`}</strong></span>
+                <input type="range" min={-180} max={180} step={5} value={manualYaw} disabled={busy} onChange={(e) => setManualYaw(Number(e.target.value))} />
+              </label>
+              <label className={controls.range}>
+                <span>{isId ? "Tinggi Kamera" : "Camera Height"} <strong>{`${manualHeight.toFixed(1)}m`}</strong></span>
+                <input type="range" min={0.5} max={8} step={0.2} value={manualHeight} disabled={busy} onChange={(e) => setManualHeight(Number(e.target.value))} />
+              </label>
+              <label className={controls.range}>
+                <span>{isId ? "Jarak Kamera" : "Camera Distance"} <strong>{`${manualDist.toFixed(1)}m`}</strong></span>
+                <input type="range" min={2.5} max={16} step={0.5} value={manualDist} disabled={busy} onChange={(e) => setManualDist(Number(e.target.value))} />
+              </label>
+            </>
+          )}
           <label className={controls.range}>
             <span>{isId ? "Jarak aktor" : "Actor spacing"} <strong>{actorSpacing.toFixed(1)}</strong></span>
             <input type="range" min={1.2} max={4.5} step={0.2} value={actorSpacing} disabled={busy} onChange={(e) => setActorSpacing(Number(e.target.value))} />
@@ -268,9 +403,13 @@ export function GrayboxPrevisStudio({
         </div>
         <div className={dialogStyles.actions}>
           <button type="button" className={workspace.secondary} disabled={busy} onClick={onClose}>{isId ? "Tutup" : "Close"}</button>
+          <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void exportGeometryStillPng()}>
+            <Icon name="image" size={15} />
+            {isId ? "Ekspor Still 3D PNG (0 cr)" : "Export 3D Geometry Still (0 cr)"}
+          </button>
           <button type="button" className={workspace.primary} disabled={busy} onClick={() => void recordAndUploadPrevis()}>
             <Icon name="video" size={15} />
-            {recording ? (isId ? "Merekam…" : "Recording…") : uploading ? (isId ? "Mengunggah…" : "Uploading…") : (isId ? "Rekam & simpan (0 kredit)" : "Record & save (0 credits)")}
+            {recording ? (isId ? "Merekam…" : "Recording…") : uploading ? (isId ? "Mengunggah…" : "Uploading…") : (isId ? "Rekam WebM (0 kredit)" : "Record WebM (0 credits)")}
           </button>
         </div>
       </div>

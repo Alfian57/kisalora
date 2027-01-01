@@ -39,8 +39,12 @@ describe("deployment nginx and application security headers", () => {
     expect(privateBlock).toContain("disable_symlinks on from=/srv/kisalora/storage/users/;");
   });
 
-  it("sets Cloudflare-safe client_max_body_size and blocks /api/internal/ publicly", () => {
+  it("sets Cloudflare-safe client_max_body_size, FFmpeg proxy timeouts, and blocks /api/internal/ publicly", () => {
     expect(nginxTemplate).toContain("client_max_body_size 95m;");
+    expect(nginxTemplate).toContain("proxy_read_timeout 120s;");
+    expect(nginxTemplate).toContain("proxy_read_timeout 180s;");
+    expect(nginxTemplate).toContain("nle-export");
+    expect(nginxTemplate).toContain("seamless-loop");
     const internalBlock = nginxTemplate.match(/location \^~ \/api\/internal\/ \{[\s\S]*?\}/)?.[0] ?? "";
     expect(internalBlock).toContain("return 404;");
   });
@@ -50,12 +54,14 @@ describe("deployment nginx and application security headers", () => {
     const avatarService = readFileSync("modules/asset/avatar.ts", "utf8");
     const zipRoute = readFileSync("app/api/v1/universes/[id]/assets/zip/route.ts", "utf8");
     const portableRoute = readFileSync("app/api/v1/universes/[id]/exports/portable/route.ts", "utf8");
+    const nleExportRoute = readFileSync("app/api/v1/stories/[id]/timeline/nle-export/route.ts", "utf8");
 
     expect(typeof serveUserAvatar).toBe("function");
     expect(assetService).toContain('"X-Content-Type-Options": "nosniff"');
     expect(avatarService).toContain('"X-Content-Type-Options": "nosniff"');
     expect(zipRoute).toContain('"X-Content-Type-Options": "nosniff"');
     expect(portableRoute).toContain('"X-Content-Type-Options": "nosniff"');
+    expect(nleExportRoute).toContain('"X-Content-Type-Options": "nosniff"');
   });
 
   it("returns aligned app-level security headers and CSP from next.config.ts headers()", async () => {

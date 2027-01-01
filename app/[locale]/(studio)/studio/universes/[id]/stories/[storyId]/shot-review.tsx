@@ -15,7 +15,16 @@ export function Review({ shotId, warnings, editable }: { shotId: string; warning
   const pending = warnings.filter((item) => !item.acknowledged);
   function focusEditor(code: ContinuityWarning["code"]) {
     const shotFields: Partial<Record<ContinuityWarning["code"], string>> = {
-      missingCharacter: '[name="lead"]', staleCharacter: '[name="lead"]', archivedMedia: '[name="picture"]', staleProp: '[name$="versionId"]', screenDirection: '[name="screenDirection"]', castTransition: '[name="lead"]', propDiscontinuity: '[name$="versionId"]', lighting: '[name="lighting"]',
+      missingCharacter: '[name="lead"]', staleCharacter: '[name="lead"]', archivedMedia: '[name="picture"]',
+      staleProp: '[name$="versionId"]', screenDirection: '[name="screenDirection"]', castTransition: '[name="lead"]',
+      propDiscontinuity: '[name$="versionId"]', lighting: '[name="lighting"]',
+      postureScaleDrift: '[name="characterPosture"]', axisLineCrossed: '[name="screenDirection"]',
+      reverseAngleLandmarkError: '[name="visualPrompt"]', foregroundOcclusionRisk: '[name="blocking"]',
+      anatomyLeftRightMismatch: '[name="visualPrompt"]', wrongDestinationDirection: '[name="visualPrompt"]',
+      locationDetailConflict: '[name="visualPrompt"]', hiddenPropExtraction: '[name="action"]',
+      multiTurnPathRisk: '[name="duration"]', propMorphDurationRisk: '[name="duration"]',
+      staticHoldCatchupRisk: '[name="action"]', oneChangeRuleViolation: '[name="action"]',
+      crossEngineStyleDrift: '[name="visualPrompt"]', upscaleFlickerRisk: '[name="notes"]',
     };
     const sceneFields: Partial<Record<ContinuityWarning["code"], string>> = {
       missingLocation: "location", staleLocation: "location", locationChanged: "transition",

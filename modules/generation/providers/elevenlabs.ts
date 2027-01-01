@@ -123,6 +123,24 @@ export function elevenLabsEndpoint(modelCode: ModelCode): string {
   return entry.endpoint;
 }
 
+export type VoicePerformancePreset =
+  | "calm_cinematic"
+  | "tense_urgent"
+  | "whisper_intimate"
+  | "warm_narrator"
+  | "dramatic_confrontation";
+
+export const VOICE_PERFORMANCE_PRESETS: Record<
+  VoicePerformancePreset,
+  { stability: number; style: number; speed: number; labelEn: string; labelId: string }
+> = {
+  calm_cinematic: { stability: 0.58, style: 0.25, speed: 0.96, labelEn: "Calm Cinematic", labelId: "Sinematik Tenang" },
+  tense_urgent: { stability: 0.36, style: 0.58, speed: 1.08, labelEn: "Tense & Urgent", labelId: "Tegang & Mendesak" },
+  whisper_intimate: { stability: 0.44, style: 0.32, speed: 0.9, labelEn: "Intimate / Quiet", labelId: "Intim / Pelan" },
+  warm_narrator: { stability: 0.66, style: 0.2, speed: 0.98, labelEn: "Warm Narrator", labelId: "Narator Hangat" },
+  dramatic_confrontation: { stability: 0.32, style: 0.7, speed: 1.02, labelEn: "Dramatic Confrontation", labelId: "Konfrontasi Dramatis" },
+};
+
 /**
  * Strips invisible characters, collapses redundant whitespace, and removes non-spoken bracketed
  * stage cues like [pause] or (whispers) when targeting non-v3/v4 TTS models so ElevenLabs credits

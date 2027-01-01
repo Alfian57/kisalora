@@ -11,6 +11,8 @@ export type ReferenceFileInput = {
   path: string;
   mime: string;
   slot?: string;
+  role?: string;
+  label?: string;
 };
 
 export type MediaGenerationInput = {
@@ -34,6 +36,9 @@ export type MediaGenerationInput = {
     voiceSpeakerBoost?: boolean;
     seed?: number;
     generateAudio?: boolean;
+    videoInputMode?: "start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only";
+    referenceRoles?: Array<{ assetId: string; role: string; label?: string; cutTimeSec?: number }>;
+    audioMode?: "silent" | "diegetic_only" | "diegetic_and_dialogue" | "full_score";
     loop?: boolean;
     promptInfluence?: number;
     forceInstrumental?: boolean;
@@ -123,10 +128,16 @@ export type LlmImageInput = {
   base64Data: string;
 };
 
+export type LlmAudioInput = {
+  mimeType: string;
+  base64Data: string;
+};
+
 export type LlmMessage = {
   role: "system" | "user" | "assistant";
   content: string;
   images?: LlmImageInput[];
+  audio?: LlmAudioInput[];
 };
 
 export type LlmRequest = {

@@ -21,7 +21,12 @@ import { ApiError } from "@/lib/api-error";
 import { cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
 import { hashCachePart } from "@/lib/cache/tags";
 import { materializeAsset } from "@/modules/asset/storage";
-import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
+import {
+  analyzeVideoQualityDeep,
+  sampleVideoQuality,
+  type DeepVideoQualityReport,
+  type VideoQualityIssue,
+} from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
@@ -77,6 +82,7 @@ export type VisualConsistencyReport = {
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
   videoQuality?: { status: "sampled" | "mock" | "unavailable"; issues: VideoQualityIssue[] };
+  deepVideoQc?: DeepVideoQualityReport;
   slopAudit?: ThreeTierSlopAudit;
 };
 
@@ -87,6 +93,7 @@ export type VisualConsistencyReport = {
  */
 export function evaluateThreeTierSlopAudit(input: {
   videoIssues?: VideoQualityIssue[];
+  deepVideoQc?: DeepVideoQualityReport;
   continuityIssueMessages?: string[];
   paletteScore: number | null;
   lightingScore: number | null;
@@ -98,6 +105,10 @@ export function evaluateThreeTierSlopAudit(input: {
     if (issue === "frozenEnding") tier1Issues.push("Frozen ending detected: motion stalled before clip end.");
     else if (issue === "endFrameSnap") tier1Issues.push("Abrupt end-frame snap/morph detected at clip boundary.");
   }
+  if (input.deepVideoQc?.catchUpSpikes.length) {
+    const spike = input.deepVideoQc.catchUpSpikes[0]!;
+    tier1Issues.push(`Static-hold catch-up motion spike at ${spike.spikeAtSec}s (${spike.ratio}x jump).`);
+  }
   if (typeof input.overallIdentityScore === "number" && input.overallIdentityScore < 55) {
     tier1Issues.push(`Severe visual/identity drift detected (${input.overallIdentityScore}/100).`);
   }
@@ -107,6 +118,12 @@ export function evaluateThreeTierSlopAudit(input: {
   const tier3Issues: string[] = [];
   if ((input.videoIssues ?? []).includes("lightingShift")) {
     tier3Issues.push("Unmotivated lighting shift inside clip.");
+  }
+  if (input.deepVideoQc?.backgroundFlicker) {
+    tier3Issues.push(`Temporal background flicker detected (score ${input.deepVideoQc.flickerScore}/100); apply Deflicker in Sequencer.`);
+  }
+  if (input.deepVideoQc?.audioScan.clippingDetected) {
+    tier3Issues.push(`Audio clipping detected (${input.deepVideoQc.audioScan.truePeakDbfs?.toFixed(1)} dBFS).`);
   }
   if (typeof input.lightingScore === "number" && input.lightingScore < 65) {
     tier3Issues.push(`Lighting/contrast mismatch against reference (${input.lightingScore}/100).`);
@@ -302,6 +319,7 @@ export async function analyzeShotVisualConsistency(
   const prod = row.shot.production;
   let shotAssetId = prod?.videoId ? row.shot.tailFrameAssetId ?? prod.pictureId : prod?.pictureId;
   let videoQuality: VisualConsistencyReport["videoQuality"];
+  let deepVideoQc: DeepVideoQualityReport | undefined;
   let sampledFrame: Buffer | null = null;
   let sampledAspectRatio: number | null = null;
   if (prod.videoId) {
@@ -317,7 +335,8 @@ export async function analyzeShotVisualConsistency(
           const sampled = await sampleVideoQuality(materialized.path, video.durationMs);
           sampledFrame = sampled.lastFrame;
           sampledAspectRatio = video.width && video.height ? video.width / video.height : null;
-          videoQuality = { status: "sampled", issues: sampled.issues };
+          deepVideoQc = await analyzeVideoQualityDeep(materialized.path, video.durationMs, sampled);
+          videoQuality = { status: "sampled", issues: deepVideoQc.issues };
         } finally { await materialized.cleanup(); }
       } catch { /* keep explicit unavailable status; the still-image review remains available */ }
     }
@@ -610,6 +629,7 @@ export async function analyzeShotVisualConsistency(
 
   const slopAudit = evaluateThreeTierSlopAudit({
     videoIssues: videoQuality?.issues ?? [],
+    deepVideoQc,
     continuityIssueMessages: comparisons.length === 0
       ? ["No linked approved character or location reference on this shot."]
       : [],
@@ -629,6 +649,7 @@ export async function analyzeShotVisualConsistency(
     comparisons,
     recommendations: finalRecs,
     videoQuality,
+    deepVideoQc,
     slopAudit,
     identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };

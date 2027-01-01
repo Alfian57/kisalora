@@ -1,6 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
@@ -8,6 +7,7 @@ import { z } from "zod";
 import type { Database } from "@/db/connect";
 import { dialogueLines, generationQuotes, storedImages } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { createScratchSubdir } from "@/modules/asset/storage";
 import { mediaPath, type SourceAsset } from "@/modules/render/sources";
 import { buildCaptionClipsFromWords, type CaptionWord } from "@/modules/timeline/auto-caption";
 import { compositionSchema, sourceSpanMs, type Clip, type Composition } from "@/modules/timeline/composition";
@@ -157,7 +157,7 @@ export async function hasAudio(asset: SourceAsset, folder: string) {
 }
 
 async function extractMixedAudioToMp3(selection: TargetAudioSelection, assetsById: Map<string, SourceAsset>) {
-  const folder = await mkdtemp(join(tmpdir(), "kisalora-autocap-"));
+  const folder = await createScratchSubdir("kisalora-autocap-");
   const mp3Path = join(folder, "mix.mp3");
   try {
     const chunks: string[] = [];

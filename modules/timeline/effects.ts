@@ -10,6 +10,9 @@ export const videoEffectKinds = [
   "letterbox",
   "posterize",
   "tint",
+  "deflicker",
+  "slowPanSmooth",
+  "deband",
 ] as const;
 
 export type VideoEffectKind = (typeof videoEffectKinds)[number];
@@ -38,6 +41,9 @@ export const VIDEO_EFFECT_CATALOG: ReadonlyArray<{
   { kind: "letterbox", defaultIntensity: 0.5 },
   { kind: "posterize", defaultIntensity: 0.45 },
   { kind: "tint", defaultIntensity: 0.35, defaultColor: "#d6b56e" },
+  { kind: "deflicker", defaultIntensity: 0.5 },
+  { kind: "slowPanSmooth", defaultIntensity: 0.6 },
+  { kind: "deband", defaultIntensity: 0.5 },
 ];
 
 export function hasActiveEffects(effects: readonly VideoEffect[] | undefined): boolean {

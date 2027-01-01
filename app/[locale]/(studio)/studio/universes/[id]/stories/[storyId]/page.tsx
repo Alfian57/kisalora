@@ -275,6 +275,11 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
       <ShotAiTools
         universeId={id}
         shotId={shot.id}
+        pictureId={shot.production.pictureId ?? shot.production.previewPictureId ?? null}
+        videoId={shot.production.videoId ?? shot.production.previewVideoId ?? null}
+        faceReferences={active
+          .filter((r) => r.assetType === "image" && Boolean(r.approvedAt))
+          .map((r) => ({ id: r.id, title: r.title || r.originalName || r.id }))}
         dialogueLines={shot.dialogue.map((d) => ({ id: d.id, speaker: d.speaker, text: d.text, audioId: d.audioId }))}
         videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}

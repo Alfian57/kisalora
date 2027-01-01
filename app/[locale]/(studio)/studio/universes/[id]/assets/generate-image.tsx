@@ -108,6 +108,9 @@ export function GenerateImage({
   const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
   const [negativePrompt, setNegativePrompt] = useState("");
   const [nativeAudio, setNativeAudio] = useState(false);
+  const [audioMode, setAudioMode] = useState<"diegetic_only" | "diegetic_and_dialogue" | "full_score">("diegetic_only");
+  const [videoInputMode, setVideoInputMode] = useState<"start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only">("start_frame");
+  const [referenceRoles, setReferenceRoles] = useState<Record<string, "start_frame" | "character_face" | "character_wardrobe" | "location_bg" | "prop_detail" | "style_anchor" | "segment_anchor">>({});
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(defaultAspectRatio ?? (shotId ? "16:9" : "1:1"));
   const [durationSeconds, setDurationSeconds] = useState<number>(
     shotDurationMs ? Math.max(2, Math.min(12, Math.round(shotDurationMs / 1000))) : 5,
@@ -131,7 +134,13 @@ export function GenerateImage({
     ? Math.max(...(durationSpec.allowedSeconds ?? [durationSpec.defaultSeconds]))
     : (durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10);
   const needsAudioReference = kind === "video" && Boolean(selectedModel?.capabilities?.requiresAudioInput);
-  const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam && !needsAudioReference);
+  const isVertexVeo = selectedModel?.capabilities?.operation === "vertex_veo";
+  const supportsEndFrame = Boolean(
+    kind === "video"
+    && selectedModel?.capabilities?.endFrameParam
+    && !needsAudioReference
+    && !(isVertexVeo && videoInputMode === "reference_ingredients"),
+  );
 
   useEffect(() => {
     if (!shotId) return;
@@ -183,7 +192,21 @@ export function GenerateImage({
                 prompt,
                 aspectRatio,
                 ...(negativePrompt.trim() ? { negativePrompt: negativePrompt.trim() } : {}),
-                ...(kind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio), ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}), ...(needsAudioReference && audioReferenceId ? { audioReferenceId } : {}) } : {}),
+                ...(kind === "video" ? {
+                  durationSeconds,
+                  videoInputMode: supportsEndFrame && endReferenceId ? "start_end_frame" : videoInputMode,
+                  generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio),
+                  ...(nativeAudio && selectedModel?.capabilities?.supportsNativeAudio ? { audioMode } : {}),
+                  ...(references.length > 0 ? {
+                    referenceRoles: references.slice(0, selectedModel?.maxReferences ?? 1).map((assetId, idx) => ({
+                      assetId,
+                      role: referenceRoles[assetId] ?? (idx === 0 && videoInputMode !== "reference_ingredients" ? "start_frame" : "character_face"),
+                      label: images.find((img) => img.id === assetId)?.title,
+                    })),
+                  } : {}),
+                  ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}),
+                  ...(needsAudioReference && audioReferenceId ? { audioReferenceId } : {}),
+                } : {}),
               },
           modelCode: selectedModelCode,
           ...(autoReferences && kind !== "audio" ? { referenceSelection: "auto" } : {}),
@@ -257,7 +280,7 @@ export function GenerateImage({
 
   const needsReference = (selectedModel?.minReferences ?? (kind === "video" ? 1 : 0)) > 0;
   const maxAllowedRefs = kind === "video"
-    ? 1
+    ? Math.max(1, selectedModel?.maxReferences ?? 1)
     : (selectedModel?.maxReferences ?? 0) > 0
       ? selectedModel!.maxReferences!
       : Math.max(
@@ -364,10 +387,39 @@ export function GenerateImage({
               : `Shot target ${(shotDurationMs / 1000).toFixed(1)}s exceeds this model's ${maxModelSeconds}s max. Split into beats and refresh the keyframe when the composition changes.`}
           </p>
         )}
-        {kind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={styles.checkRow}>
-          <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); resetQuote(); }} />
-          {copy.nativeAudio}
-        </label>}
+        {kind === "video" && !needsAudioReference && (
+          <label><FieldCaption>{isId ? "Mode Input Video" : "Video Input Mode"}</FieldCaption>
+            <select disabled={busy} value={videoInputMode} onChange={(e) => {
+              const nextMode = e.target.value as typeof videoInputMode;
+              setVideoInputMode(nextMode);
+              if (isVertexVeo && nextMode === "reference_ingredients") setEndReferenceId("");
+              resetQuote();
+            }}>
+              <option value="start_frame">{isId ? "Start Frame (Animasi Keyframe · Anti-Duplikat)" : "Start Frame (Animate Keyframe · Anti-Duplicate)"}</option>
+              <option value="start_end_frame">{isId ? "Start + End Frame (Bridge / Interpolasi)" : "Start + End Frame (Bridge / Interpolation)"}</option>
+              <option value="reference_ingredients">{isId ? "Reference Ingredients (Multi-Ref / Wan R2V)" : "Reference Ingredients (Multi-Ref / Wan R2V)"}</option>
+              <option value="multi_angle_sequence">{isId ? "Multi-Angle Sequence (Urutan Cut)" : "Multi-Angle Sequence (Cut Sequence)"}</option>
+              <option value="text_only">{isId ? "Text Only (Tanpa Frame Awal)" : "Text Only (No Start Frame)"}</option>
+            </select>
+          </label>
+        )}
+        {kind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
+          <>
+            <label className={styles.checkRow}>
+              <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); resetQuote(); }} />
+              {copy.nativeAudio}
+            </label>
+            {nativeAudio && (
+              <label><FieldCaption>{isId ? "Mode Audio Video" : "Video Audio Mode"}</FieldCaption>
+                <select disabled={busy} value={audioMode} onChange={(e) => { setAudioMode(e.target.value as typeof audioMode); resetQuote(); }}>
+                  <option value="diegetic_only">{isId ? "Diegetic Foley Bersih (Tanpa Musik AI · Disarankan)" : "Clean Diegetic Foley Only (No AI Music · Recommended)"}</option>
+                  <option value="diegetic_and_dialogue">{isId ? "Foley + Dialog Tertulis (Tanpa Musik AI)" : "Diegetic Foley + Scripted Dialogue (No AI Music)"}</option>
+                  <option value="full_score">{isId ? "Audio Penuh (Izinkan Musik/Score)" : "Full Audio (Allow Music/Score)"}</option>
+                </select>
+              </label>
+            )}
+          </>
+        )}
         {kind === "audio" && (
           <label><FieldCaption required>{copy.language}</FieldCaption>
             <select disabled={busy || !!line} required value={language} onChange={(event) => {
@@ -435,7 +487,11 @@ export function GenerateImage({
                 setAutoReferences(false);
                 setReferences(nextRefs);
                 if (nextRefs.length > 0 && kind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
-                  const refCapable = availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
+                  // Prefer staying on the same provider to avoid cross-engine style/grain drift
+                  const sameProviderRef = availableModels.find(
+                    (m) => m.allowedByPlan !== false && m.provider === selectedModel?.provider && (m.maxReferences ?? 0) > 0,
+                  );
+                  const refCapable = sameProviderRef ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
                   if (refCapable) {
                     setSelectedModelCode(refCapable.code);
                     setSelectedModel(refCapable);
@@ -443,6 +499,38 @@ export function GenerateImage({
                 }
               }}
             />
+            {kind === "video" && references.length > 1 && (
+              <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+                {references.slice(0, maxAllowedRefs).map((refId, idx) => {
+                  const title = images.find((img) => img.id === refId)?.title ?? refId.slice(0, 8);
+                  const currentRole = referenceRoles[refId] ?? (idx === 0 && videoInputMode !== "reference_ingredients" ? "start_frame" : "character_face");
+                  return (
+                    <label key={refId} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+                      <span>{`Image ${idx + 1}: ${title}`}</span>
+                      <select
+                        disabled={busy}
+                        value={currentRole}
+                        onChange={(e) => {
+                          setReferenceRoles((prev) => ({
+                            ...prev,
+                            [refId]: e.target.value as typeof currentRole,
+                          }));
+                          resetQuote();
+                        }}
+                      >
+                        <option value="start_frame">{isId ? "Frame Awal (Start Frame)" : "Start Frame"}</option>
+                        <option value="character_face">{isId ? "Wajah Karakter (Face-Only)" : "Character Face (Face-Only)"}</option>
+                        <option value="character_wardrobe">{isId ? "Kostum / Body Sheet" : "Character Wardrobe Sheet"}</option>
+                        <option value="location_bg">{isId ? "Latar Lokasi" : "Location Background"}</option>
+                        <option value="prop_detail">{isId ? "Detail Properti" : "Prop Detail"}</option>
+                        <option value="style_anchor">{isId ? "Style Anchor" : "Style Anchor"}</option>
+                        <option value="segment_anchor">{isId ? "Anchor Cut Multi-Angle" : "Multi-Angle Cut Anchor"}</option>
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
             {supportsEndFrame && images.length > 0 && (
               <label><FieldCaption>{isId ? "Frame Akhir, komposisi kompatibel" : "End Frame, compatible composition"}</FieldCaption>
                 <select disabled={busy} value={endReferenceId} onChange={(e) => { setEndReferenceId(e.target.value); setQuote(null); }}>

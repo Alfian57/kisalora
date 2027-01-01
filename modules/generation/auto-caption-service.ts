@@ -1,13 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { and, count, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { billingReviews, generationJobs, generationModelCatalog, generationQuotes, stories, storedImages, storyTimelines, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
+import { createScratchSubdir } from "@/modules/asset/storage";
 import { expireAndReadCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
@@ -45,7 +44,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     const assets = ids.length ? await db.select(assetFields).from(storedImages).where(and(
       inArray(storedImages.id, ids), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, preStory.universeId),
       isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
-    const folder = await mkdtemp(join(tmpdir(), "kisalora-caption-probe-"));
+    const folder = await createScratchSubdir("kisalora-caption-probe-");
     try {
       const audible = new Set<string>();
       for (const asset of assets) {

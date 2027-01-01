@@ -710,6 +710,7 @@ export const storedImages = pgTable("stored_images", {
 export const referenceSlots = [
   "masterSheet",
   "accessoriesSheet",
+  "faceOnly",
 ] as const;
 export const characterReferenceSlots = pgTable("character_reference_slots", {
   versionId: uuid("character_version_id").notNull().references(() => characterVersions.id),
@@ -862,6 +863,9 @@ export type LayeredRenderManifest = {
   durationMs: number;
   fps?: number;
   watermark?: boolean;
+  masterAudioPreset?: "raw" | "youtube_14" | "cinema_24" | "mobile_clarity";
+  provenanceComment?: string;
+  antiBandingExport?: boolean;
   range: TimeRange;
   composition: Composition;
   retryJobId?: string;
@@ -957,6 +961,17 @@ export const generationQuotes = pgTable("generation_quotes", {
     endReferenceId?: string;
     audioReferenceId?: string;
     videoReferenceId?: string;
+    videoInputMode?: "start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only";
+    referenceRoles?: Array<{ assetId: string; role: string; label?: string; cutTimeSec?: number }>;
+    audioMode?: "silent" | "diegetic_only" | "diegetic_and_dialogue" | "full_score";
+    facePatchBox?: {
+      sourceAssetId: string;
+      x: number;
+      y: number;
+      size: number;
+      featherPx?: number;
+    };
+    zeroDriftComposite?: boolean;
     dialogueId?: string;
     dialogueRevision?: number;
     voiceSpeed?: number;

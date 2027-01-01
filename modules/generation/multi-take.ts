@@ -471,6 +471,7 @@ export async function queueAssetMaskInpaint(
       parameters: {
         feature: "general",
         inpaintMaskAssetId: maskAssetId,
+        zeroDriftComposite: true,
         aspectRatio: "16:9",
         prompt: `Localized mask inpaint edit: ${input.prompt.trim()}. Preserve every unmasked pixel, lighting angle, and texture seamlessly.`.slice(0, 2000),
         title: `${(source.title || "Asset").slice(0, 96)} (Inpainted)`,

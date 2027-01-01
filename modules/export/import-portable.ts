@@ -668,6 +668,22 @@ export async function importPortableProjectZip(
                 const versionId = mapped("worldVer", prop.versionId);
                 return versionId ? [{ ...prop, versionId, ownerId: mapped("char", prop.ownerId) }] : [];
               }),
+              spatialBlocking: raw.spatialBlocking ? {
+                ...raw.spatialBlocking,
+                actors: raw.spatialBlocking.actors.map((actor) => ({
+                  ...actor,
+                  characterVersionId: mapped("charVer", actor.characterVersionId),
+                })),
+              } : undefined,
+              multiAnglePlan: raw.multiAnglePlan?.map((seg) => ({
+                ...seg,
+                endAnchorAssetId: mapped("asset", seg.endAnchorAssetId),
+                startAnchorAssetId: mapped("asset", seg.startAnchorAssetId),
+              })),
+              keyframeQaSummary: raw.keyframeQaSummary && mapped("asset", raw.keyframeQaSummary.assetId) ? {
+                ...raw.keyframeQaSummary,
+                assetId: mapped("asset", raw.keyframeQaSummary.assetId)!,
+              } : undefined,
               status: raw.status === "approved" && !picId && !vidId ? "draft" : raw.status,
             } : {};
             const [createdShot] = await tx

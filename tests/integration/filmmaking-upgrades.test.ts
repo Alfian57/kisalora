@@ -1,0 +1,378 @@
+import { createHash, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Database } from "@/db/connect";
+import {
+  characterReferenceSlots,
+  dialogueLines,
+  locationVersions,
+  shots,
+  storedImages,
+} from "@/db/schema";
+import { assetFiles } from "@/modules/asset/storage";
+import { quoteInput } from "@/modules/generation/contracts";
+import { createCosineEllipticalFeatherMask } from "@/modules/generation/face-patch-core";
+import {
+  cropAssetTelephoto,
+  extractCharacterFaceOnlyCrop,
+  queueFaceDetailerPatch,
+  queueKeyframeVariants,
+  sliceCharacterAccessoriesGrid,
+} from "@/modules/generation/pixel-tools";
+import { createQuote } from "@/modules/generation/service";
+import { processGeneration } from "@/modules/generation/worker";
+import { auditShotAudioVideo } from "@/modules/story/audio-audit";
+import { reconcileShotSpokenDialogue } from "@/modules/story/dialogue-reconcile";
+import { runShotKeyframeQa } from "@/modules/story/keyframe-qa";
+import {
+  approveCharacter,
+  approveLocation,
+  createCharacter,
+  createLocation,
+} from "@/modules/story/references";
+import { createScene, createShot, createStory } from "@/modules/story/service";
+import { createClip, emptyComposition } from "@/modules/timeline/composition";
+import { inspectNeighborCut } from "@/modules/timeline/cut-inspect";
+import { saveTimeline } from "@/modules/timeline/service";
+import { fixture, grantPlan, startTestDatabase } from "./database";
+
+vi.mock("server-only", () => ({}));
+const dbState = vi.hoisted(() => ({ db: null as Database | null }));
+vi.mock("@/db/client", () => ({
+  getDatabase: () => {
+    if (!dbState.db) throw new Error("Test database not started.");
+    return dbState.db;
+  },
+}));
+
+describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integration)", () => {
+  let setup: Awaited<ReturnType<typeof startTestDatabase>>;
+
+  beforeAll(async () => {
+    setup = await startTestDatabase();
+    dbState.db = setup.db;
+  });
+
+  afterAll(async () => {
+    dbState.db = null;
+    await setup?.close();
+  });
+
+  async function seedRealImageAsset(
+    ownerUserId: string,
+    universeId: string,
+    width: number,
+    height: number,
+    bg: { r: number; g: number; b: number },
+    title = "test-image.png",
+  ) {
+    const raw = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 3;
+        raw[i] = (bg.r + (x % 32)) % 256;
+        raw[i + 1] = (bg.g + (y % 32)) % 256;
+        raw[i + 2] = bg.b;
+      }
+    }
+    const png = await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer();
+    const id = randomUUID();
+    const files = await assetFiles(ownerUserId, universeId, "image", id, true);
+    await writeFile(files.original, png);
+    const sha256 = createHash("sha256").update(png).digest("hex");
+    await setup.db.insert(storedImages).values({
+      id,
+      ownerUserId,
+      universeId,
+      assetType: "image",
+      originalName: title,
+      mime: "image/png",
+      bytes: png.length,
+      sha256,
+      width,
+      height,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    return { id, path: files.original, buffer: png };
+  }
+
+  async function seedMockVideoAsset(ownerUserId: string, universeId: string) {
+    const id = randomUUID();
+    const files = await assetFiles(ownerUserId, universeId, "video", id, true);
+    const dummy = Buffer.from("mock-video-bytes");
+    await writeFile(files.original, dummy);
+    await setup.db.insert(storedImages).values({
+      id,
+      ownerUserId,
+      universeId,
+      assetType: "video",
+      renderSource: "mock",
+      originalName: "mock-shot.mp4",
+      mime: "video/mp4",
+      bytes: dummy.length,
+      sha256: createHash("sha256").update(dummy).digest("hex"),
+      width: 1280,
+      height: 720,
+      durationMs: 5000,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    return id;
+  }
+
+  it("persists faceOnly slot in PostgreSQL, runs 0-cr above-neck extraction & accessories slicing, and enforces Explorer vs Pro 4-up gating", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const masterSheet = await seedRealImageAsset(account.id, project.id, 960, 540, { r: 70, g: 100, b: 80 }, "master.png");
+    const accSheet = await seedRealImageAsset(account.id, project.id, 640, 360, { r: 120, g: 90, b: 60 }, "acc.png");
+
+    const char = await createCharacter(account.id, project.id, {
+      name: "Bram",
+      identity: "Scout",
+      appearance: "Dark hair, olive cloak",
+      imageId: masterSheet.id,
+      slots: { masterSheet: masterSheet.id, accessoriesSheet: accSheet.id },
+      profile: {
+        accessoryItems: ["Leather satchel", "Brass compass", "Iron key", "Glow amulet"],
+      },
+    });
+    await approveCharacter(account.id, char.versionId);
+
+    // 1. 0-credit Face-Only extraction persists `slot = 'faceOnly'` directly in PostgreSQL
+    const faceRes = await extractCharacterFaceOnlyCrop(db, account.id, char.versionId);
+    expect(faceRes.assetId).toBeTruthy();
+    const [faceSlot] = await db
+      .select()
+      .from(characterReferenceSlots)
+      .where(eq(characterReferenceSlots.assetId, faceRes.assetId));
+    expect(faceSlot?.slot).toBe("faceOnly");
+
+    // 2. 0-credit Accessories Grid Slicer creates 4 individual slices
+    const sliced = await sliceCharacterAccessoriesGrid(db, account.id, char.versionId, { cols: 2, rows: 2 });
+    expect(sliced.slices).toHaveLength(4);
+    expect(sliced.slices[0]!.label).toBe("Leather satchel");
+
+    // 3. 0-credit Telephoto Punch-In Crop allowed for Explorer (0 credits)
+    const cropped = await cropAssetTelephoto(db, account.id, masterSheet.id, {
+      left: 100,
+      top: 50,
+      width: 320,
+      height: 180,
+      outputWidth: 640,
+      outputHeight: 360,
+    });
+    expect(cropped.width).toBe(640);
+    expect(cropped.height).toBe(360);
+
+    // 4. 4-Up Keyframe Variants: Explorer blocked from `pro`, allowed on `budget`
+    const story = await createStory(account.id, project.id, { title: "Ep 1", synopsis: "Test" });
+    const scene = await createScene(account.id, story.id, { title: "Scene 1", summary: "Courtyard" });
+    const shot = await createShot(account.id, scene.id, {
+      title: "Shot 1",
+      action: "Bram checks the courtyard",
+      camera: "medium",
+      characterVersionId: null,
+      durationMs: 5000,
+    });
+
+    await expect(
+      queueKeyframeVariants(db, account.id, shot.id, { mode: "pro", variantCount: 2 }, randomUUID()),
+    ).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+
+    const budgetRes = await queueKeyframeVariants(
+      db,
+      account.id,
+      shot.id,
+      { mode: "budget", prompt: "Bram in courtyard" },
+      randomUUID(),
+    );
+    expect(budgetRes.mode).toBe("budget");
+    expect(budgetRes.queued).toHaveLength(1);
+  });
+
+  it("hard-blocks Vertex Veo mixing >1 referenceImages with lastFrame (422 INVALID_VIDEO_INPUT_MODE)", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+    const ref1 = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 60, g: 80, b: 70 });
+    const ref2 = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 90, g: 80, b: 70 });
+    const endRef = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 100, g: 120, b: 80 });
+
+    await expect(
+      createQuote(
+        db,
+        account.id,
+        quoteInput.parse({
+          universeId: project.id,
+          kind: "video",
+          modelCode: "video-veo-fast-8s",
+          referenceVersionIds: [ref1.id, ref2.id],
+          parameters: {
+            prompt: "Walk across the stone courtyard",
+            endReferenceId: endRef.id,
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_VIDEO_INPUT_MODE" });
+  });
+
+  it("executes Zero-Drift Face-Detailer through worker with diff === 0 outside ellipse, plus 10-Point QA, Audio Audit, Dialogue Reconcile & Cut Inspector", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+
+    const img1 = await seedRealImageAsset(account.id, project.id, 256, 256, { r: 50, g: 90, b: 60 }, "shot1.png");
+    const img2 = await seedRealImageAsset(account.id, project.id, 256, 256, { r: 190, g: 80, b: 50 }, "shot2.png");
+    const faceRef = await seedRealImageAsset(account.id, project.id, 256, 256, { r: 130, g: 100, b: 80 }, "face.png");
+    const mockVidId = await seedMockVideoAsset(account.id, project.id);
+
+    // 1. Queue & process Zero-Drift Face-Detailer Patch in worker
+    const box = { x: 80, y: 80, size: 96, featherPx: 12 };
+    const queued = await queueFaceDetailerPatch(
+      db,
+      account.id,
+      img1.id,
+      { box, faceReferenceAssetId: faceRef.id, prompt: "Restore natural eyes and expression" },
+      randomUUID(),
+    );
+    await processGeneration(db, queued.jobId);
+
+    const [outAsset] = await db
+      .select()
+      .from(storedImages)
+      .where(eq(storedImages.generationJobId, queued.jobId));
+    expect(outAsset?.readyAt).toBeTruthy();
+
+    const outFiles = await assetFiles(account.id, project.id, "image", outAsset!.id, false);
+    const [origRaw, outRaw] = await Promise.all([
+      sharp(img1.path).removeAlpha().raw().toBuffer(),
+      sharp(outFiles.original).removeAlpha().raw().toBuffer(),
+    ]);
+    const mask = createCosineEllipticalFeatherMask(box.size, box.featherPx);
+    let maxOutsideDiff = 0;
+    for (let y = 0; y < 256; y += 1) {
+      for (let x = 0; x < 256; x += 1) {
+        const inBox = x >= box.x && x < box.x + box.size && y >= box.y && y < box.y + box.size;
+        const m = inBox ? mask[(y - box.y) * box.size + (x - box.x)]! : 0;
+        if (m === 0) {
+          const i = (y * 256 + x) * 3;
+          const d =
+            Math.abs(origRaw[i]! - outRaw[i]!)
+            + Math.abs(origRaw[i + 1]! - outRaw[i + 1]!)
+            + Math.abs(origRaw[i + 2]! - outRaw[i + 2]!);
+          if (d > maxOutsideDiff) maxOutsideDiff = d;
+        }
+      }
+    }
+    expect(maxOutsideDiff).toBe(0);
+
+    // 2. Spatial Stage + 10-Point Keyframe QA + Audio Audit + Spoken Dialogue Reconcile + Cut Inspector
+    const loc = await createLocation(account.id, project.id, {
+      name: "Courtyard",
+      description: "Stone courtyard",
+      imageId: null,
+      details: {
+        spatialStage: {
+          widthMeters: 20,
+          depthMeters: 20,
+          defaultAxisSide: "left",
+          paths: [],
+          landmarks: [
+            { id: "rear", name: "Rear Arch", kind: "doorway", x: 50, y: 92, width: 8, depth: 6, height: 4, blocksCamera: false },
+          ],
+        },
+      },
+    });
+    await approveLocation(account.id, loc.versionId);
+
+    const story = await createStory(account.id, project.id, { title: "Ep 2", synopsis: "QA test" });
+    const scene = await createScene(account.id, story.id, {
+      title: "Courtyard Scene",
+      summary: "Test",
+      locationVersionId: loc.versionId,
+    });
+    const shot1 = await createShot(account.id, scene.id, {
+      title: "Shot A",
+      action: "Bram walks toward Rear Arch",
+      camera: "medium",
+      characterVersionId: null,
+      durationMs: 5000,
+      production: {
+        status: "approved",
+        pictureId: img1.id,
+        videoId: mockVidId,
+        screenDirection: "left-to-right",
+        spatialBlocking: {
+          cameraX: 50,
+          cameraY: 70,
+          targetX: 50,
+          targetY: 30,
+          fovDeg: 60,
+          actors: [{ name: "Bram", x: 50, y: 40, facingDeg: 90, posture: "standing", satchelSide: "right" }],
+        },
+      },
+    });
+    const shot2 = await createShot(account.id, scene.id, {
+      title: "Shot B",
+      action: "Reverse view",
+      camera: "medium",
+      characterVersionId: null,
+      durationMs: 4000,
+      production: {
+        status: "approved",
+        pictureId: img2.id,
+        screenDirection: "right-to-left",
+      },
+    });
+    await db.insert(dialogueLines).values({
+      storyId: story.id,
+      shotId: shot1.id,
+      speaker: "Bram",
+      text: "We must leave before dawn",
+      spokenLanguage: "en",
+      voiceProfileCode: "default",
+      voiceProfileVersion: 1,
+      startMs: 0,
+      endMs: 2500,
+    });
+
+    // Run 10-Point Keyframe QA & confirm DB persistence on shots.production.keyframeQaSummary
+    const qa = await runShotKeyframeQa(account.id, shot1.id, { useVision: false });
+    expect(qa.totalChecks).toBe(10);
+    expect(qa.verdict).toBe("fail"); // Rear Arch is off-screen behind camera!
+    const [reloadedShot] = await db.select().from(shots).where(eq(shots.id, shot1.id));
+    expect(reloadedShot?.production.keyframeQaSummary?.verdict).toBe("fail");
+    expect(reloadedShot?.production.keyframeQaSummary?.failedCodes).toContain("spatial_landmark_accuracy");
+
+    // Verify locationVersions persisted spatialStage
+    const [reloadedLoc] = await db.select().from(locationVersions).where(eq(locationVersions.id, loc.versionId));
+    expect(reloadedLoc?.details?.spatialStage?.landmarks).toHaveLength(1);
+
+    // Run Semantic Audio-Visual Audit in mock mode
+    const audioAudit = await auditShotAudioVideo(account.id, shot1.id, { useMultimodal: false });
+    expect(audioAudit.shotId).toBe(shot1.id);
+    expect(audioAudit.mode).toBe("mock");
+
+    // Run Spoken Dialogue Auto-Reconcile in mock mode
+    const reconciled = await reconcileShotSpokenDialogue(account.id, shot1.id, { applyToScript: false });
+    expect(reconciled.shotId).toBe(shot1.id);
+    expect(reconciled.provider).toBe("mock");
+
+    // Run Side-by-Side Neighbor Cut Inspector on 2-clip V1 timeline
+    const c1 = { ...createClip("V1", 0, 5000, img1.id), shotId: shot1.id };
+    const c2 = { ...createClip("V1", 5000, 4000, img2.id), shotId: shot2.id };
+    await saveTimeline(account.id, story.id, {
+      revision: 0,
+      composition: { ...emptyComposition(), clips: [c1, c2] },
+    });
+    const inspected = await inspectNeighborCut(account.id, story.id, c2.id);
+    expect(inspected.prev?.clipId).toBe(c1.id);
+    expect(inspected.currentFirst.clipId).toBe(c2.id);
+    expect(inspected.prev?.thumbnailDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(inspected.boundaryBefore?.axisLineCrossed).toBe(true); // left-to-right -> right-to-left!
+    expect(inspected.boundaryBefore?.colorDriftWarning).toBe(true); // green vs orange!
+  }, 45_000);
+});

@@ -544,12 +544,14 @@ export function StoryboardDesk({
       <SpatialMapDrawer
         open={spatialMapOpen}
         universeId={story.universeId}
+        shotId={shot?.id}
         onClose={() => setSpatialMapOpen(false)}
       />
 
       <GrayboxPrevisStudio
         open={previsOpen}
         universeId={story.universeId}
+        shotId={shot?.id}
         onClose={() => setPrevisOpen(false)}
       />
 

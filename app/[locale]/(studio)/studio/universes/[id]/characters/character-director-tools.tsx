@@ -7,7 +7,11 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
-import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
+import {
+  CULTURAL_GROUNDING_CATALOG,
+  type CulturalGroundingPreset,
+  type NormalizedCreativeConfig,
+} from "@/modules/universe/creative-config";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
 
@@ -47,9 +51,33 @@ export function CharacterDirectorTools({
   const videoAllowed = aiAllowed && (aiCapabilities?.video ?? true);
   const voiceDesignAllowed = aiAllowed && (aiCapabilities?.voiceDesign ?? true);
   const router = useRouter();
-  const [openTool, setOpenTool] = useState<"" | "casting" | "lineup" | "voice" | "videoId">("");
+  const [openTool, setOpenTool] = useState<"" | "casting" | "lineup" | "voice" | "videoId" | "variant" | "engineLock">("");
   const [busy, setBusy] = useState("");
   const [consent, setConsent] = useState(false);
+
+  // Spoiler-free State Variant state
+  const [variantName, setVariantName] = useState("");
+  const [variantExcluded, setVariantExcluded] = useState("");
+  const [variantNegative, setVariantNegative] = useState("");
+  const [variantFromScene, setVariantFromScene] = useState("");
+  const [variantToScene, setVariantToScene] = useState("");
+
+  // Single-Engine Image Lock state
+  const [lockedModelCode, setLockedModelCode] = useState<string>(
+    creativeConfig?.imageEngineLock?.lockedModelCode ?? "",
+  );
+  const [colorGrainProfile, setColorGrainProfile] = useState<string>(
+    creativeConfig?.imageEngineLock?.colorGrainProfile ?? "",
+  );
+  const [culturalPreset, setCulturalPreset] = useState<CulturalGroundingPreset>(
+    creativeConfig?.culturalGroundingPreset ?? "none",
+  );
+  const [culturalCustom, setCulturalCustom] = useState<string>(
+    creativeConfig?.culturalGroundingCustom ?? "",
+  );
+  const [lexiconText, setLexiconText] = useState<string>(
+    (creativeConfig?.pronunciationLexicon ?? []).map((e) => `${e.term} = ${e.phonetic}`).join("\n"),
+  );
 
   // Casting funnel state
   const [archetypeNotes, setArchetypeNotes] = useState("");
@@ -357,6 +385,102 @@ export function CharacterDirectorTools({
     }
   }
 
+  async function saveImageEngineLock() {
+    if (!editable || !creativeConfig || busy) return;
+    setBusy("engineLock");
+    try {
+      const enabled = Boolean(lockedModelCode);
+      const lockedProvider: "vertex" | "alibaba" | null = lockedModelCode.startsWith("image-reference") || lockedModelCode.startsWith("image-nano")
+        ? "vertex"
+        : lockedModelCode
+          ? "alibaba"
+          : null;
+      const parsedLexicon = lexiconText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [term, ...rest] = line.split("=");
+          return { term: (term ?? "").trim().slice(0, 80), phonetic: rest.join("=").trim().slice(0, 120) };
+        })
+        .filter((e) => e.term.length > 0 && e.phonetic.length > 0)
+        .slice(0, 64);
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: universeRevision,
+          creativeConfig: {
+            ...creativeConfig,
+            culturalGroundingPreset: culturalPreset,
+            culturalGroundingCustom: culturalCustom.trim(),
+            pronunciationLexicon: parsedLexicon,
+            imageEngineLock: {
+              enabled,
+              lockedModelCode: lockedModelCode || null,
+              lockedProvider,
+              enforceOnScene: true,
+              colorGrainProfile: colorGrainProfile.trim(),
+            },
+          },
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menyimpan Kunci Engine Gambar." : "Failed to save Image Engine Lock.");
+        return;
+      }
+      notifySuccess(
+        enabled
+          ? (isId ? `Kunci Engine Gambar aktif (${lockedModelCode})!` : `Image Engine Lock active (${lockedModelCode})!`)
+          : (isId ? "Kunci Engine Gambar dinonaktifkan." : "Image Engine Lock cleared."),
+      );
+      setOpenTool("");
+      onMutated?.();
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function generateSpoilerFreeVariant() {
+    if (!aiAllowed || !variantName.trim() || busy) return;
+    if (provider === "live" && !consent) {
+      notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
+      return;
+    }
+    setBusy("variant");
+    try {
+      const excluded = variantExcluded.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/face-only`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          action: "generate_variant",
+          variantName: variantName.trim(),
+          excludedAccessories: excluded,
+          ...(variantNegative.trim() ? { negativeLockText: variantNegative.trim() } : {}),
+          ...(variantFromScene ? { fromScenePosition: Number(variantFromScene) } : {}),
+          ...(variantToScene ? { toScenePosition: Number(variantToScene) } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal membuat Varian State Anti-Spoiler." : "Failed to queue Spoiler-Free State Variant.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? `Varian "${variantName.trim()}" (1-Pass dari Base Layer) masuk antrean!`
+          : `State Variant "${variantName.trim()}" (1-Pass from Base Layer) queued!`,
+      );
+      setOpenTool("");
+      onMutated?.();
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
   if (!editable) return null;
 
   return (
@@ -380,10 +504,21 @@ export function CharacterDirectorTools({
                 : (isId ? "Jadikan Master Style Anchor" : "Set as Master Style Anchor")}
             </button>
           )}
+          {creativeConfig && (
+            <button type="button" className={prodCss.tab} onClick={() => setOpenTool(openTool === "engineLock" ? "" : "engineLock")}>
+              <Icon name="lock" size={13} />
+              {creativeConfig.imageEngineLock?.enabled
+                ? (isId ? `Engine Lock: ${creativeConfig.imageEngineLock.lockedModelCode}` : `Engine Lock: ${creativeConfig.imageEngineLock.lockedModelCode}`)
+                : (isId ? "Kunci Engine Gambar" : "Image Engine Lock")}
+            </button>
+          )}
           {aiAllowed && (
             <>
               {imageAllowed && (
                 <>
+                  <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "variant" ? "" : "variant")}>
+                    {isId ? "Varian State (Anti-Spoiler)" : "State Variant (Anti-Spoiler)"}
+                  </button>
                   <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "casting" ? "" : "casting")}>
                     {isId ? "4-Face Casting" : "4-Face Casting"}
                   </button>
@@ -414,6 +549,118 @@ export function CharacterDirectorTools({
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>{isId ? "Setuju pemrosesan AI eksternal (ElevenLabs / Vertex AI / Alibaba)." : "Accept external AI processing (ElevenLabs / Vertex AI / Alibaba)."}</span>
         </label>
+      )}
+
+      {openTool === "engineLock" && (
+        <div className={css.directorBody}>
+          <small className={css.directorHint}>
+            {isId
+              ? "Kunci seluruh universe pada 1 engine gambar agar warna, grain, dan tekstur karakter/adegan tidak bergeser antar-shot."
+              : "Lock this universe to ONE image engine so color, grain, and character textures never drift between shots."}
+          </small>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Model Gambar Terkunci" : "Locked Image Model"}</FieldCaption>
+            <select value={lockedModelCode} onChange={(e) => setLockedModelCode(e.target.value)}>
+              <option value="">{isId ? "Tidak dikunci (bebas)" : "Unlocked (any model)"}</option>
+              <option value="image-reference">{"Nano Banana 2.1 (Vertex · Ref)"}</option>
+              <option value="image-nano-banana-3">{"Nano Banana 3 (Vertex · Studio)"}</option>
+              <option value="image-wan-standard">{"Wan 2.7 Image (Alibaba · 2K)"}</option>
+              <option value="image-wan-pro">{"Wan 2.7 Image Pro (Alibaba · 4K)"}</option>
+            </select>
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Profil Warna & Grain Film (opsional)" : "Color & Film Grain Profile (optional)"}</FieldCaption>
+            <input
+              value={colorGrainProfile}
+              maxLength={240}
+              onChange={(e) => setColorGrainProfile(e.target.value)}
+              placeholder={isId ? "mis. Kodak Portra 400 grain halus, bayangan emerald hangat" : "e.g. Fine 35mm grain, warm antique highlights, deep forest shadows"}
+            />
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Latar Budaya & Regional Autentik" : "Cultural & Regional Visual Grounding"}</FieldCaption>
+            <select value={culturalPreset} onChange={(e) => setCulturalPreset(e.target.value as CulturalGroundingPreset)}>
+              {CULTURAL_GROUNDING_CATALOG.map((item) => (
+                <option key={item.code} value={item.code}>{isId ? item.labelId : item.labelEn}</option>
+              ))}
+            </select>
+          </label>
+          {culturalPreset === "custom" && (
+            <label className="studioField">
+              <FieldCaption>{isId ? "Catatan Latar Budaya Kustom" : "Custom Cultural Grounding Note"}</FieldCaption>
+              <input
+                value={culturalCustom}
+                maxLength={320}
+                onChange={(e) => setCulturalCustom(e.target.value)}
+                placeholder={isId ? "mis. rumah panggung kayu ulin Kalimantan, cahaya tropis lembap" : "e.g. humid tropical timber architecture, authentic local textiles"}
+              />
+            </label>
+          )}
+          <label className="studioField">
+            <FieldCaption>{isId ? "Kamus Pelafalan TTS (Istilah = Fonetik, 1 per baris)" : "TTS Pronunciation Dictionary (Term = Phonetic, 1 per line)"}</FieldCaption>
+            <textarea
+              rows={2}
+              value={lexiconText}
+              onChange={(e) => setLexiconText(e.target.value)}
+              placeholder={isId ? "Kaelen = KAY-len\nArdhana = Ar-dah-nah" : "Kaelen = KAY-len\nAethelgard = AY-thel-gard"}
+            />
+          </label>
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void saveImageEngineLock()}>
+              {busy === "engineLock" ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Kunci Engine" : "Save Engine Lock")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openTool === "variant" && (
+        <div className={css.directorBody}>
+          <small className={css.directorHint}>
+            {isId
+              ? "Buat varian sheet bebas spoiler dalam 1-Pass dari Master Sheet asli (mis. Babak 1 sebelum menemukan jimat/kalung)."
+              : "Branch a spoiler-free State Variant sheet in 1 pass directly from Base Master Sheet (e.g. Act 1 before acquiring an artifact)."}
+          </small>
+          <label className="studioField">
+            <FieldCaption required>{isId ? "Nama Varian" : "Variant Name"}</FieldCaption>
+            <input
+              required
+              value={variantName}
+              onChange={(e) => setVariantName(e.target.value)}
+              placeholder={isId ? "mis. Babak 1 (Pra-Artefak)" : "e.g. Act 1 (Pre-Artifact)"}
+            />
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Aksesoris yang Disembunyikan / Dihapus (pisah koma)" : "Excluded Spoiler Accessories (comma-separated)"}</FieldCaption>
+            <input
+              value={variantExcluded}
+              onChange={(e) => setVariantExcluded(e.target.value)}
+              placeholder={isId ? "mis. liontin perunggu, batu bercahaya" : "e.g. bronze pendant, glowing crystal"}
+            />
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Negative Lock Tambahan" : "Explicit Negative Lock"}</FieldCaption>
+            <input
+              value={variantNegative}
+              onChange={(e) => setVariantNegative(e.target.value)}
+              placeholder={isId ? "mis. TANPA kalung di dada, kerah polos" : "e.g. NO pendant on chest, clean bare collar"}
+            />
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <label className="studioField" style={{ flex: 1 }}>
+              <FieldCaption>{isId ? "Dari Scene #" : "From Scene #"}</FieldCaption>
+              <input type="number" min={1} max={999} value={variantFromScene} onChange={(e) => setVariantFromScene(e.target.value)} placeholder="1" />
+            </label>
+            <label className="studioField" style={{ flex: 1 }}>
+              <FieldCaption>{isId ? "Sampai Scene #" : "To Scene #"}</FieldCaption>
+              <input type="number" min={1} max={999} value={variantToScene} onChange={(e) => setVariantToScene(e.target.value)} placeholder="2" />
+            </label>
+          </div>
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !variantName.trim()} onClick={() => void generateSpoilerFreeVariant()}>
+              {busy === "variant" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Varian Anti-Spoiler (1-Pass)" : "Generate Spoiler-Free Variant (1-Pass)")}
+            </button>
+          </div>
+        </div>
       )}
 
       {openTool === "casting" && (

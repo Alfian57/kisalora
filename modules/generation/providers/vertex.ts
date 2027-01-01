@@ -184,6 +184,9 @@ export async function completeVertexLlm(
       for (const img of m.images ?? []) {
         parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
       }
+      for (const aud of m.audio ?? []) {
+        parts.push({ inlineData: { mimeType: aud.mimeType, data: aud.base64Data } });
+      }
       return {
         role: m.role === "assistant" ? "model" : "user",
         parts,
@@ -392,17 +395,27 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       );
       const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-        for (const ref of input.references.slice(0, capabilities.maxReferences ?? 3)) {
+        const roleLabels: string[] = [];
+        const omniRefs = input.references.slice(0, capabilities.maxReferences ?? 3);
+        for (const [idx, ref] of omniRefs.entries()) {
           const rawBuf = await readSafeFileBuffer(ref.path, 15_000_000, "vertex");
           const optimized = await optimizeReferenceImageForProvider(rawBuf, ref.mime);
           parts.push({ inlineData: { mimeType: optimized.mime, data: optimized.buffer.toString("base64") } });
+          if (ref.role || ref.label) {
+            roleLabels.push(`Image ${idx + 1} [${ref.role ?? "reference"}]: ${ref.label ?? "visual anchor"}`);
+          }
         }
         if (input.endReference) {
           const rawEnd = await readSafeFileBuffer(input.endReference.path, 15_000_000, "vertex");
           const optEnd = await optimizeReferenceImageForProvider(rawEnd, input.endReference.mime);
           parts.push({ inlineData: { mimeType: optEnd.mime, data: optEnd.buffer.toString("base64") } });
+          roleLabels.push(`Image ${omniRefs.length + 1} [end_frame]: target closing keyframe`);
         }
-        parts.push({ text: input.parameters.prompt ?? "" });
+        const rawPrompt = input.parameters.prompt ?? "";
+        const labeledPrompt = roleLabels.length > 0 && !rawPrompt.includes("Image 1")
+          ? `${roleLabels.join("; ")}.\n\n${rawPrompt}`
+          : rawPrompt;
+        parts.push({ text: labeledPrompt });
 
         const location = resolveVertexLocationForModel(modelId, ctx.location);
         const baseUrl = buildVertexApiBaseUrl(location);
@@ -468,20 +481,28 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       );
       const resolution = normalizeVeoResolution(input.parameters.resolution ?? capabilities.resolution);
       const generateAudio = input.parameters.generateAudio === true;
+      const inputMode = input.parameters.videoInputMode;
+      const useReferenceIngredients =
+        inputMode === "reference_ingredients" || (inputMode !== "start_frame" && inputMode !== "start_end_frame" && input.references.length > 1);
+
+      // Hard API contract enforcement: Vertex Veo does NOT allow mixing referenceImages with image/lastFrame
+      if (useReferenceIngredients && input.endReference) {
+        throw new ProviderApiError({
+          provider: "vertex",
+          message: "Vertex Veo does not allow combining referenceImages (ingredients mode) with lastFrame (end reference).",
+          status: 422,
+          code: "INVALID_VIDEO_INPUT_MODE",
+          category: "BAD_REQUEST",
+          shouldFailover: false,
+        });
+      }
 
       const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
         const instance: Record<string, unknown> = {
           prompt: input.parameters.prompt ?? "",
         };
 
-        if (input.references.length === 1) {
-          const rawBuf = await readSafeFileBuffer(input.references[0]!.path, 20_000_000, "vertex");
-          const opt = await optimizeReferenceImageForProvider(rawBuf, input.references[0]!.mime, { format: "jpeg" });
-          instance.image = {
-            bytesBase64Encoded: opt.buffer.toString("base64"),
-            mimeType: opt.mime,
-          };
-        } else if (input.references.length > 1) {
+        if (useReferenceIngredients && input.references.length > 0) {
           const refImages = [];
           for (const ref of input.references.slice(0, 3)) {
             const rawBuf = await readSafeFileBuffer(ref.path, 20_000_000, "vertex");
@@ -495,9 +516,16 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
             });
           }
           instance.referenceImages = refImages;
+        } else if (input.references.length >= 1) {
+          const rawBuf = await readSafeFileBuffer(input.references[0]!.path, 20_000_000, "vertex");
+          const opt = await optimizeReferenceImageForProvider(rawBuf, input.references[0]!.mime, { format: "jpeg" });
+          instance.image = {
+            bytesBase64Encoded: opt.buffer.toString("base64"),
+            mimeType: opt.mime,
+          };
         }
 
-        if (input.endReference) {
+        if (input.endReference && !useReferenceIngredients) {
           const rawEnd = await readSafeFileBuffer(input.endReference.path, 20_000_000, "vertex");
           const optEnd = await optimizeReferenceImageForProvider(rawEnd, input.endReference.mime, { format: "jpeg" });
           instance.lastFrame = {

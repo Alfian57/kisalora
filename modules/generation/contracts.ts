@@ -200,6 +200,36 @@ export const generationFeatures = [
 ] as const;
 export type GenerationFeature = (typeof generationFeatures)[number];
 
+export const videoInputModes = [
+  "start_frame",
+  "start_end_frame",
+  "reference_ingredients",
+  "multi_angle_sequence",
+  "text_only",
+] as const;
+export type VideoInputMode = (typeof videoInputModes)[number];
+
+export const referenceRoleTypes = [
+  "start_frame",
+  "end_frame",
+  "character_face",
+  "character_wardrobe",
+  "location_bg",
+  "prop_detail",
+  "style_anchor",
+  "segment_anchor",
+  "motion_video",
+] as const;
+export type ReferenceRoleType = (typeof referenceRoleTypes)[number];
+
+export const referenceRoleBindingSchema = z.strictObject({
+  assetId: z.uuid(),
+  role: z.enum(referenceRoleTypes),
+  label: z.string().trim().max(80).optional(),
+  cutTimeSec: z.number().min(0).max(60).optional(),
+});
+export type ReferenceRoleBinding = z.infer<typeof referenceRoleBindingSchema>;
+
 const generationParameters = z
   .strictObject({
     prompt: z.string().trim().max(2500).optional(),
@@ -216,6 +246,17 @@ const generationParameters = z
     endReferenceId: z.uuid().optional(),
     audioReferenceId: z.uuid().optional(),
     videoReferenceId: z.uuid().optional(),
+    videoInputMode: z.enum(videoInputModes).optional(),
+    referenceRoles: z.array(referenceRoleBindingSchema).max(14).optional(),
+    audioMode: z.enum(["silent", "diegetic_only", "diegetic_and_dialogue", "full_score"]).optional(),
+    facePatchBox: z.strictObject({
+      sourceAssetId: z.uuid(),
+      x: z.number().int().min(0),
+      y: z.number().int().min(0),
+      size: z.number().int().min(32),
+      featherPx: z.number().int().min(4).max(96).optional(),
+    }).optional(),
+    zeroDriftComposite: z.boolean().optional(),
     dialogueId: z.uuid().optional(),
     dialogueRevision: z.number().int().positive().optional(),
     voiceSpeed: z.number().min(0.7).max(1.2).optional(),

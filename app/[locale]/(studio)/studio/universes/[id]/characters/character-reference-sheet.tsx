@@ -91,9 +91,10 @@ export function CharacterReferenceSheet({
     parseInitialAccessories(initialAccessoryItems, initialAccessoriesText),
   );
   const [accessoryDraft, setAccessoryDraft] = useState("");
-  const [pickingSlot, setPickingSlot] = useState<"" | "masterSheet" | "accessoriesSheet">("");
+  const [pickingSlot, setPickingSlot] = useState<"" | "masterSheet" | "accessoriesSheet" | "faceOnly">("");
+  const [zeroCreditBusy, setZeroCreditBusy] = useState<"" | "extractFace" | "sliceAcc">("");
   const [pendingAction, setPendingAction] = useState<
-    { slot: "masterSheet" | "accessoriesSheet" | "referenceKit"; label: string; idempotencyKey: string } | null
+    { slot: "masterSheet" | "accessoriesSheet" | "faceOnly" | "referenceKit"; label: string; idempotencyKey: string } | null
   >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const pollTimers = useRef<Map<string, number>>(new Map());
@@ -135,7 +136,11 @@ export function CharacterReferenceSheet({
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const masterEntry = bySlot.get("masterSheet");
   const accessoriesEntry = bySlot.get("accessoriesSheet");
-  const filledConsolidated = Number(Boolean(masterEntry?.assetId)) + Number(Boolean(accessoriesEntry?.assetId));
+  const faceOnlyEntry = bySlot.get("faceOnly");
+  const filledConsolidated =
+    Number(Boolean(masterEntry?.assetId))
+    + Number(Boolean(accessoriesEntry?.assetId))
+    + Number(Boolean(faceOnlyEntry?.assetId));
 
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
     universeId,
@@ -159,7 +164,7 @@ export function CharacterReferenceSheet({
     router.refresh();
   }
 
-  async function assignExistingAsset(slot: "masterSheet" | "accessoriesSheet", assetId: string | null) {
+  async function assignExistingAsset(slot: "masterSheet" | "accessoriesSheet" | "faceOnly", assetId: string | null) {
     if (!editable) return;
     setPickingSlot(slot);
     try {
@@ -183,6 +188,35 @@ export function CharacterReferenceSheet({
       router.refresh();
     } finally {
       setPickingSlot("");
+    }
+  }
+
+  async function runZeroCreditFaceOrSlice(action: "extract" | "slice_accessories") {
+    if (!editable || zeroCreditBusy) return;
+    setZeroCreditBusy(action === "extract" ? "extractFace" : "sliceAcc");
+    try {
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/face-only`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        notifyError(
+          action === "extract"
+            ? (isId ? "Butuh Master Sheet atau potret yang disetujui untuk ekstrak wajah." : "Approve a Master Sheet or portrait first to extract face-only crop.")
+            : (isId ? "Butuh Accessories Sheet terlebih dahulu untuk slice item." : "Assign an Accessories Sheet first to slice individual items."),
+        );
+        return;
+      }
+      notifySuccess(
+        action === "extract"
+          ? (isId ? "Potret Face-Only (di atas leher) diekstrak — 0 kredit!" : "Above-neckline Face-Only portrait extracted — 0 credits!")
+          : (isId ? "Grid Aksesoris di-slice menjadi aset per item — 0 kredit!" : "Accessories grid sliced into individual item refs — 0 credits!"),
+      );
+      onMutated?.();
+      router.refresh();
+    } finally {
+      setZeroCreditBusy("");
     }
   }
 
@@ -226,7 +260,7 @@ export function CharacterReferenceSheet({
   }
 
   async function executeSlotGeneration(
-    slot: "masterSheet" | "accessoriesSheet",
+    slot: "masterSheet" | "accessoriesSheet" | "faceOnly",
     label: string,
     idempotencyKey: string,
     accepted: boolean,
@@ -365,7 +399,7 @@ export function CharacterReferenceSheet({
     }
   }
 
-  function requestGeneration(slot: "masterSheet" | "accessoriesSheet" | "referenceKit") {
+  function requestGeneration(slot: "masterSheet" | "accessoriesSheet" | "faceOnly" | "referenceKit") {
     if (!editable) return;
     if (slot !== "referenceKit" && generatingSlots[slot]) return;
     if (slot === "referenceKit" && (generatingSlots.masterSheet || generatingSlots.accessoriesSheet)) return;
@@ -374,7 +408,9 @@ export function CharacterReferenceSheet({
         ? (isId ? "Reference Kit Lengkap (Master + Aksesoris)" : "Full Reference Kit (Master + Accessories)")
         : slot === "masterSheet"
           ? (isId ? "Master Character Sheet (1 Gambar)" : "Master Character Sheet (1 Image)")
-          : (isId ? "Consolidated Accessories Sheet (1 Foto)" : "Consolidated Accessories Sheet (1 Photo)");
+          : slot === "faceOnly"
+            ? (isId ? "Face-Only Portrait (Anti-Spoiler)" : "Face-Only Portrait (Spoiler-Free)")
+            : (isId ? "Consolidated Accessories Sheet (1 Foto)" : "Consolidated Accessories Sheet (1 Photo)");
     setConsentAccepted(false);
     setPendingAction({ slot, label, idempotencyKey: crypto.randomUUID() });
   }
@@ -416,7 +452,7 @@ export function CharacterReferenceSheet({
               {isId ? "Generate Reference Kit" : "Generate Reference Kit"}
             </button>
           )}
-          <span className={css.countPill}>{`${filledConsolidated} / 2`}</span>
+          <span className={css.countPill}>{`${filledConsolidated} / 3`}</span>
         </div>
       </div>
 
@@ -650,6 +686,93 @@ export function CharacterReferenceSheet({
                     {generatingSlots.accessoriesSheet
                       ? (isId ? "Generating..." : "Generating...")
                       : (isId ? "Generate 1 Foto Semua Aksesoris (~8 cr)" : "Generate 1 Photo for All Accessories (~8 cr)")}
+                  </button>
+                )}
+                {accessoriesEntry?.assetId && (
+                  <button
+                    type="button"
+                    className={prodCss.tab}
+                    disabled={Boolean(zeroCreditBusy)}
+                    onClick={() => void runZeroCreditFaceOrSlice("slice_accessories")}
+                  >
+                    <Icon name="layers" size={13} />
+                    {zeroCreditBusy === "sliceAcc"
+                      ? (isId ? "Memotong Grid..." : "Slicing Grid...")
+                      : (isId ? "Slice Aksesoris Per Item (0 cr · Anti-Spoiler)" : "Slice Accessories Per Item (0 cr · Anti-Spoiler)")}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </article>
+
+        {/* Card 3: Spoiler-Free Face-Only Reference Slot */}
+        <article className={css.slotCard} data-filled={Boolean(faceOnlyEntry?.assetId) || undefined}>
+          <div className={css.slotFrameWide}>
+            {faceOnlyEntry?.assetId ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/v1/assets/${faceOnlyEntry.assetId}/content`}
+                alt={isId ? "Face-Only Portrait" : "Face-Only Portrait"}
+                className={css.sheetImg}
+              />
+            ) : (
+              <div className={css.slotEmptyPlaceholder}>
+                <Icon name="user" size={24} className={css.slotEmptyIcon} />
+                <span>{isId ? "Potret Wajah Saja (Di Atas Leher · Anti-Spoiler)" : "Face-Only Portrait (Above Neckline · Anti-Spoiler)"}</span>
+              </div>
+            )}
+            {generatingSlots.faceOnly && (
+              <div className={css.slotGeneratingOverlay} role="status">
+                <span className={css.slotSpinner} aria-hidden="true" />
+                <span>{isId ? "Membuat Face-Only Portrait..." : "Generating Face-Only Portrait..."}</span>
+              </div>
+            )}
+          </div>
+          <div className={css.slotBody}>
+            <div className={css.slotHead}>
+              <strong className={css.slotTitle}>
+                {isId ? "3. Wajah Saja / Face-Only (Anti-Spoiler)" : "3. Face-Only Identity Lock (Spoiler-Free)"}
+              </strong>
+              <small className={css.slotHint}>
+                {isId
+                  ? "Terpotong bersih di atas kerah/leher agar artefak/kalung masa depan tidak bocor ke adegan awal, sekaligus dipakai oleh Face-Detailer Patch."
+                  : "Cropped cleanly above the collar/neckline so future chest props/artifacts never leak into early scenes, and powers Zero-Drift Face-Detailer Patch."}
+              </small>
+            </div>
+            {editable && (
+              <div className={css.sheetControls}>
+                <button
+                  type="button"
+                  className={prodCss.primary}
+                  disabled={Boolean(zeroCreditBusy)}
+                  onClick={() => void runZeroCreditFaceOrSlice("extract")}
+                >
+                  <Icon name="user" size={14} />
+                  {zeroCreditBusy === "extractFace"
+                    ? (isId ? "Mengekstrak Wajah..." : "Extracting Face...")
+                    : (isId ? "Ekstrak Wajah Di Atas Leher (0 cr)" : "Extract Above-Neckline Face (0 cr)")}
+                </button>
+                <select
+                  aria-label={isId ? "Pilih gambar untuk Face-Only" : "Pick image for Face-Only"}
+                  value={faceOnlyEntry?.assetId ?? ""}
+                  disabled={pickingSlot === "faceOnly"}
+                  onChange={(e) => void assignExistingAsset("faceOnly", e.target.value || null)}
+                >
+                  <option value="">{isId ? "Pilih dari Media Library..." : "Select from Media Library..."}</option>
+                  {images.map((img) => (
+                    <option key={img.value} value={img.value}>{img.label}</option>
+                  ))}
+                </select>
+                {imageAiAllowed && (
+                  <button
+                    type="button"
+                    className={prodCss.btn}
+                    disabled={Boolean(generatingSlots.faceOnly)}
+                    onClick={() => requestGeneration("faceOnly")}
+                  >
+                    <Icon name="sparkles" size={14} />
+                    {isId ? "Generate Face-Only AI (~8 cr)" : "Generate AI Face-Only (~8 cr)"}
                   </button>
                 )}
               </div>

@@ -27,7 +27,12 @@ import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { compilePromptWithHarness, estimatePromptTokens } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
-import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
+import {
+  applyPronunciationLexicon,
+  is2dStylizedCreativeConfig,
+  normalizeCreativeConfig,
+  resolveCulturalGroundingDirective,
+} from "@/modules/universe/creative-config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
@@ -360,6 +365,7 @@ async function requireGenerationProject(
   audioReferenceId?: string | null,
   videoReferenceId?: string | null,
   requireApprovedAudio = true,
+  allowVideoAsAudio = false,
 ) {
   const [project] = await tx
     .select({ id: universes.id })
@@ -402,7 +408,9 @@ async function requireGenerationProject(
           eq(storedImages.id, audioReferenceId),
           eq(storedImages.ownerUserId, ownerId),
           eq(storedImages.universeId, universeId),
-          eq(storedImages.assetType, "audio"),
+          allowVideoAsAudio
+            ? inArray(storedImages.assetType, ["audio", "video"])
+            : eq(storedImages.assetType, "audio"),
           isNotNull(storedImages.readyAt),
           ...(requireApprovedAudio ? [isNotNull(storedImages.approvedAt)] : []),
           isNull(storedImages.archivedAt),
@@ -476,6 +484,7 @@ export async function createQuote(
       audioReferenceId,
       videoReferenceId,
       input.modelCode !== "video-lipsync" && input.kind !== "audio",
+      input.modelCode === "audio-isolation",
     );
     if (extraVideoRefIds.length > 0) {
       const foundVideos = await tx
@@ -694,6 +703,23 @@ export async function createQuote(
     let recommendedReferences: Array<{ assetId: string; role: string; label: string; reason: string }> = [];
 
     if (input.kind === "audio") {
+      const [audioUniverseMeta] = await tx
+        .select({ creativeConfig: universes.creativeConfig })
+        .from(universes)
+        .where(eq(universes.id, input.universeId))
+        .limit(1);
+      const audioLexicon = normalizeCreativeConfig(audioUniverseMeta?.creativeConfig).pronunciationLexicon;
+      if (audioLexicon.length > 0) {
+        if (input.parameters.text) {
+          input.parameters.text = applyPronunciationLexicon(input.parameters.text, audioLexicon);
+        }
+        if (input.parameters.dialogueInputs?.length) {
+          input.parameters.dialogueInputs = input.parameters.dialogueInputs.map((line) => ({
+            ...line,
+            text: applyPronunciationLexicon(line.text, audioLexicon),
+          }));
+        }
+      }
       compiledPrompt =
         input.parameters.text?.trim()
         || input.parameters.prompt?.trim()
@@ -719,6 +745,7 @@ export async function createQuote(
         locationVersionId: input.parameters.locationVersionId,
         worldRecordId: input.parameters.worldRecordId,
         maxReferences: mergedCapabilities.maxReferences ?? 0,
+        videoInputMode: input.parameters.videoInputMode,
       });
       const feature: GenerationFeature = input.parameters.feature ?? (input.shotId ? "shot" : "general");
       const combinedContinuityAnchor = [
@@ -731,8 +758,8 @@ export async function createQuote(
         uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
       }
 
-      // Master Style-Anchor Propagation: for place/character/world image generations with remaining ref slots,
-      // inherit the universe's Master Style Anchor so art texture & palette propagate automatically!
+      // Master Style-Anchor Propagation: propagate the universe's Master Style Anchor to place, character,
+      // world, scene, and shot image keyframes whenever remaining reference slots exist.
       const [universeMeta] = await tx
         .select({ creativeConfig: universes.creativeConfig })
         .from(universes)
@@ -741,11 +768,11 @@ export async function createQuote(
       const creativeCfg = normalizeCreativeConfig(universeMeta?.creativeConfig);
       if (
         input.kind === "image"
-        && (feature === "place" || feature === "character" || feature === "world")
+        && (feature === "place" || feature === "character" || feature === "world" || feature === "scene" || feature === "shot")
         && creativeCfg.masterStyleAssetId
         && !uniqueRefIds.includes(creativeCfg.masterStyleAssetId)
         && uniqueRefIds.length < (mergedCapabilities.maxReferences ?? 0)
-        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0)
+        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0 || (feature === "shot" && creativeCfg.imageEngineLock.enforceOnScene))
       ) {
         const [validStyleAnchor] = await tx
           .select({ id: storedImages.id })
@@ -766,6 +793,23 @@ export async function createQuote(
           uniqueRefIds = [...uniqueRefIds, validStyleAnchor.id];
         }
       }
+
+      const resolvedVideoInputMode = input.kind === "video"
+        ? (input.parameters.videoInputMode
+          ?? (endReferenceId
+            ? "start_end_frame"
+            : uniqueRefIds.length > 1
+              ? "reference_ingredients"
+              : uniqueRefIds.length === 1
+                ? "start_frame"
+                : "text_only"))
+        : undefined;
+
+      const resolvedAudioMode = input.parameters.audioMode
+        ?? context?.shot.production.audioMode
+        ?? (input.parameters.generateAudio
+          ? (context?.dialogue.length ? "diegetic_and_dialogue" : "diegetic_only")
+          : "silent");
 
       const videoDirection = input.kind === "video" ? [
         `Single continuous shot over ${effectiveDurationSeconds} seconds. Begin the action immediately, maintain natural motion until the end.`,
@@ -797,11 +841,28 @@ export async function createQuote(
         enhanceVisualPromptEn: input.parameters.enhanceVisualPromptEn,
         videoDirection,
         nativeAudio: input.parameters.generateAudio === true,
+        audioMode: resolvedAudioMode,
+        hasDialogueLines: Boolean(context?.dialogue.length),
         audioDriven: Boolean(audioReferenceId || extraAudioRefIds.length),
         hasSceneFrame: Boolean(uniqueRefIds[0]),
         hasVideoReference: Boolean(videoReferenceId || extraVideoRefIds.length),
+        videoInputMode: resolvedVideoInputMode,
+        referenceRoles: input.parameters.referenceRoles,
         organicRealism: input.parameters.organicRealism ?? creativeCfg.filmmakingDefaults.organicRealismDefault,
         blocking: context?.shot.production.blocking,
+        characterPosture: context?.shot.production.characterPosture,
+        scaleAnchorNote: context?.shot.production.scaleAnchorNote,
+        spatialDirectives: context?.spatialAnalysis?.promptDirectives || undefined,
+        allowCameraLook: context?.shot.production.allowCameraLook ?? context?.shot.production.spatialBlocking?.allowCameraLook,
+        culturalGrounding: resolveCulturalGroundingDirective(creativeCfg),
+        stylized2dLock: is2dStylizedCreativeConfig(creativeCfg, rag.universeGenre),
+        cameraMovement: context?.shot.production.cameraMovement,
+        motionTempo: context?.shot.production.motionTempo,
+        matchAnchor: context?.shot.production.matchAnchor,
+        multiAnglePlan: context?.shot.production.multiAnglePlan,
+        imageEngineColorProfile: creativeCfg.imageEngineLock.enabled
+          ? creativeCfg.imageEngineLock.colorGrainProfile || undefined
+          : undefined,
         microBeats: context?.shot.production.microBeats,
         flashbackCue: context?.shot.production.flashbackCue,
         contactShotLead: input.parameters.contactShotLead ?? context?.shot.production.contactShotLead,
@@ -868,11 +929,31 @@ export async function createQuote(
       }
     }
 
+    const [preflightUniverseMeta] = await tx
+      .select({ creativeConfig: universes.creativeConfig })
+      .from(universes)
+      .where(eq(universes.id, input.universeId))
+      .limit(1);
+    const preflightCreativeCfg = normalizeCreativeConfig(preflightUniverseMeta?.creativeConfig);
+
     const preflightWarnings = [...dialogueWarnings, ...editDepthWarnings, ...await videoPreflight(tx, {
       ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
       refs: uniqueRefIds, endId: endReferenceId, audioId: audioReferenceId, videoId: videoReferenceId,
-      durationSeconds: effectiveDurationSeconds, nativeAudio: input.parameters.generateAudio,
-      direction: userDirection, context,
+      durationSeconds: effectiveDurationSeconds,
+      resolution: input.parameters.resolution ?? mergedCapabilities.resolution,
+      nativeAudio: input.parameters.generateAudio,
+      videoInputMode: input.parameters.videoInputMode,
+      referenceRoles: input.parameters.referenceRoles,
+      direction: userDirection || input.parameters.prompt?.trim() || "",
+      context,
+      imageEngineLock: preflightCreativeCfg.imageEngineLock,
+      locationInfo: context?.location
+        ? {
+            description: context.location.description,
+            details: context.location.details as Record<string, unknown>,
+            spatialStage: context.location.details?.spatialStage,
+          }
+        : null,
     })];
     const durationPlan = input.kind === "video" && input.modelCode !== "video-lipsync" && requestedDurationSeconds
       ? planVideoBeatSegments(requestedDurationSeconds * 1000, mergedCapabilities)

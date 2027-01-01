@@ -192,6 +192,8 @@ export function AiPromptWorkbench({
   const [durationSeconds, setDurationSeconds] = useState<number>(4);
   const [resolution, setResolution] = useState<"480p" | "720p" | "1080p" | "1K" | "2K" | "4K" | "">("");
   const [nativeAudio, setNativeAudio] = useState(false);
+  const [audioMode, setAudioMode] = useState<"diegetic_only" | "diegetic_and_dialogue" | "full_score">("diegetic_only");
+  const [videoInputMode, setVideoInputMode] = useState<"start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only">("start_frame");
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
   const [consent, setConsent] = useState(false);
@@ -207,7 +209,7 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio, audioMode, videoInputMode,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
@@ -334,7 +336,13 @@ export function AiPromptWorkbench({
     setError("");
     onReferencesChange?.(nextRefs);
     if (nextRefs.length > 0 && activeKind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
-      const refCapable = availableModels.find(
+      // Stay within the same provider first to prevent cross-engine style/palette drift
+      const sameProvider = availableModels.find(
+        (m) => m.allowedByPlan !== false && m.provider === selectedModel?.provider && (m.maxReferences ?? 0) >= nextRefs.length,
+      ) ?? availableModels.find(
+        (m) => m.allowedByPlan !== false && m.provider === selectedModel?.provider && (m.maxReferences ?? 0) > 0,
+      );
+      const refCapable = sameProvider ?? availableModels.find(
         (m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) >= nextRefs.length,
       ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
       if (refCapable) {
@@ -369,7 +377,12 @@ export function AiPromptWorkbench({
             ...(resolution ? { resolution } : {}),
             ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
             ...(grayClayStep && feature === "place" && activeKind === "image" ? { grayClayStep } : {}),
-            ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
+            ...(activeKind === "video" ? {
+              durationSeconds,
+              videoInputMode,
+              generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio),
+              ...(nativeAudio && selectedModel?.capabilities?.supportsNativeAudio ? { audioMode } : {}),
+            } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
             ...(locationVersionId ? { locationVersionId } : {}),
@@ -514,7 +527,7 @@ export function AiPromptWorkbench({
     .filter((m) => m.allowedByPlan !== false)
     .reduce((best, m) => Math.max(best, m.maxReferences ?? 0), 0);
   const pickerMaxRefs = activeKind === "video"
-    ? 1
+    ? Math.max(1, selectedModel?.maxReferences ?? 1)
     : (selectedModel?.maxReferences ?? 0) > 0
       ? selectedModel!.maxReferences!
       : Math.max(allowedMaxRefs, 6);
@@ -695,11 +708,36 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
-            <label className={`${css.checkRow} ${css.spanFull}`}>
-              <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
-              <span>{generation("nativeAudio")}</span>
+          {activeKind === "video" && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Mode Input Video" : "Video Input Mode"}</FieldCaption>
+              <select value={videoInputMode} disabled={busy} onChange={(e) => { setVideoInputMode(e.target.value as typeof videoInputMode); setQuote(null); }}>
+                <option value="start_frame">{isId ? "Start Frame (Anti-Duplikat)" : "Start Frame (Anti-Duplicate)"}</option>
+                <option value="start_end_frame">{isId ? "Start + End Frame" : "Start + End Frame"}</option>
+                <option value="reference_ingredients">{isId ? "Reference Ingredients (Multi-Ref / R2V)" : "Reference Ingredients (Multi-Ref / R2V)"}</option>
+                <option value="multi_angle_sequence">{isId ? "Multi-Angle Sequence" : "Multi-Angle Sequence"}</option>
+                <option value="text_only">{isId ? "Text Only" : "Text Only"}</option>
+              </select>
             </label>
+          )}
+
+          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
+            <>
+              <label className={`${css.checkRow} ${css.spanFull}`}>
+                <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
+                <span>{generation("nativeAudio")}</span>
+              </label>
+              {nativeAudio && (
+                <label className={`${css.field} ${css.spanFull}`}>
+                  <FieldCaption>{isId ? "Mode Audio Video" : "Video Audio Mode"}</FieldCaption>
+                  <select value={audioMode} disabled={busy} onChange={(e) => { setAudioMode(e.target.value as typeof audioMode); setQuote(null); }}>
+                    <option value="diegetic_only">{isId ? "Diegetic Foley Bersih (Tanpa Musik AI · Disarankan)" : "Clean Diegetic Foley Only (No AI Music · Recommended)"}</option>
+                    <option value="diegetic_and_dialogue">{isId ? "Foley + Dialog Tertulis (Tanpa Musik AI)" : "Diegetic Foley + Scripted Dialogue (No AI Music)"}</option>
+                    <option value="full_score">{isId ? "Audio Penuh (Izinkan Musik)" : "Full Audio (Allow Music)"}</option>
+                  </select>
+                </label>
+              )}
+            </>
           )}
           {activeKind === "image" && feature === "place" && (
             <>

@@ -22,7 +22,7 @@ async function getMailLogoBuffer(): Promise<Buffer | null> {
     "public/brand/kisalora-emblem-transparent.png",
   ]) {
     try {
-      cachedMailLogo = await readFile(resolve(process.cwd(), relativePath));
+      cachedMailLogo = await readFile(resolve(/*turbopackIgnore: true*/ process.cwd(), relativePath));
       return cachedMailLogo;
     } catch {
       // Try next fallback asset

@@ -183,6 +183,10 @@ export function ProfileEditor({
       profile: {
         ...Object.fromEntries(profileFields.map((key) => [key, read(data, key)])),
         biography: read(data, "biography"),
+        ...(data.get("heightCm") && Number(data.get("heightCm")) >= 40 ? { heightCm: Math.round(Number(data.get("heightCm"))) } : { heightCm: null }),
+        ...(p.accessoryItems ? { accessoryItems: p.accessoryItems } : {}),
+        ...(p.accessorySlices ? { accessorySlices: p.accessorySlices } : {}),
+        ...(p.stateVariants ? { stateVariants: p.stateVariants } : {}),
         referenceImageIds: referenceIds,
         videoIdAssetId: data.has("videoIdAssetId")
           ? (read(data, "videoIdAssetId") || null)
@@ -325,6 +329,13 @@ export function ProfileEditor({
                 value: p.voiceProfileVersion ?? 1,
                 number: 1,
                 max: 9999,
+              })}
+              {renderField({
+                title: "Height (cm)",
+                name: "heightCm",
+                value: typeof p.heightCm === "number" ? p.heightCm : "",
+                number: 40,
+                max: 320,
               })}
             </div>
             <p className={css.muted}>{t("voiceHelp")}</p>
