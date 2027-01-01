@@ -1,5 +1,7 @@
+import { execFile as execFileCallback } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -37,6 +39,8 @@ import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { inspectNeighborCut } from "@/modules/timeline/cut-inspect";
 import { saveTimeline } from "@/modules/timeline/service";
 import { fixture, grantPlan, startTestDatabase } from "./database";
+
+const execFile = promisify(execFileCallback);
 
 vi.mock("server-only", () => ({}));
 const dbState = vi.hoisted(() => ({ db: null as Database | null }));
@@ -102,8 +106,33 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
   async function seedMockVideoAsset(ownerUserId: string, universeId: string) {
     const id = randomUUID();
     const files = await assetFiles(ownerUserId, universeId, "video", id, true);
-    const dummy = Buffer.from("mock-video-bytes");
-    await writeFile(files.original, dummy);
+    await execFile("ffmpeg", [
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=duration=1.2:size=160x90:rate=24",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:duration=1.2",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-f",
+      "mp4",
+      files.original,
+    ]);
+    const videoBytes = await readFile(files.original);
     await setup.db.insert(storedImages).values({
       id,
       ownerUserId,
@@ -112,11 +141,11 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
       renderSource: "mock",
       originalName: "mock-shot.mp4",
       mime: "video/mp4",
-      bytes: dummy.length,
-      sha256: createHash("sha256").update(dummy).digest("hex"),
-      width: 1280,
-      height: 720,
-      durationMs: 5000,
+      bytes: videoBytes.length,
+      sha256: createHash("sha256").update(videoBytes).digest("hex"),
+      width: 160,
+      height: 90,
+      durationMs: 1200,
       readyAt: new Date(),
       approvedAt: new Date(),
     });
@@ -351,10 +380,11 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     const [reloadedLoc] = await db.select().from(locationVersions).where(eq(locationVersions.id, loc.versionId));
     expect(reloadedLoc?.details?.spatialStage?.landmarks).toHaveLength(1);
 
-    // Run Semantic Audio-Visual Audit in mock mode
+    // Run Semantic Audio-Visual Audit in 0-credit FFmpeg deep QC mode
     const audioAudit = await auditShotAudioVideo(account.id, shot1.id, { useMultimodal: false });
     expect(audioAudit.shotId).toBe(shot1.id);
-    expect(audioAudit.mode).toBe("mock");
+    expect(audioAudit.mode).toBe("ffmpeg_deep");
+    expect(audioAudit.deepQc.audioScan.hasAudioStream).toBe(true);
 
     // Run Spoken Dialogue Auto-Reconcile in mock mode
     const reconciled = await reconcileShotSpokenDialogue(account.id, shot1.id, { applyToScript: false });
