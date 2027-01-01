@@ -123,6 +123,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-runtime
+      - name: Ensure >20% runner disk space for local storage capacity guard
+        run: |
+          set -euo pipefail
+          AVAIL_PCT="$(df -P . | awk 'NR==2 { gsub("%", "", $5); print 100 - $5 }')"
+          echo "Available disk space before cleanup: ${AVAIL_PCT}%"
+          if [ "${AVAIL_PCT}" -lt 20 ]; then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          fi
+          df -h .
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
       - name: Prepare test environment
         run: |

@@ -62,6 +62,7 @@ export function ShotPreviewActions({
       const res = await fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/split-srs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
       });
       if (!res.ok) {
         notifyError(

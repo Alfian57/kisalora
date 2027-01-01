@@ -19,7 +19,7 @@ import { createScratchFilePath, materializeAsset } from "@/modules/asset/storage
 import { transcribeElevenLabsScribe } from "@/modules/generation/providers/elevenlabs";
 import type { CaptionWord } from "@/modules/timeline/auto-caption";
 import { syncCaptionsFromDialogue, type EditorScene } from "@/modules/timeline/assembly";
-import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
+import { editUniverseContent, getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
 import {
   reconcileScriptedAgainstSpoken,
   type ReconciledLineDiff,
@@ -73,6 +73,11 @@ export async function reconcileShotSpokenDialogue(
     )
     .limit(1);
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  const role = await getUniverseRole(actorId, row.story.universeId);
+  if (role !== "owner" && role !== "editor") {
+    throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  }
 
   const videoAssetId = row.shot.production.videoId ?? row.shot.production.previewVideoId ?? null;
   if (!videoAssetId) throw new ApiError(409, "NO_SHOT_VIDEO", "errors.validation");

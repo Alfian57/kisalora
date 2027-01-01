@@ -515,7 +515,7 @@ export function videoEffectFilters(effects: readonly VideoEffect[] | undefined, 
         const range = Math.max(8, Math.min(24, Math.round(8 + fx.intensity * 16)));
         const thr = (0.01 + fx.intensity * 0.02).toFixed(3);
         const dither = Math.max(3, Math.round(3 + fx.intensity * 6));
-        chain.push(`deband=range=${range}:thr=${thr}:blur=0.5`, `noise=alls=${dither}:allf=t+u`);
+        chain.push(`deband=range=${range}:1thr=${thr}:2thr=${thr}:3thr=${thr}:blur=1`, `noise=alls=${dither}:allf=t+u`);
         break;
       }
     }

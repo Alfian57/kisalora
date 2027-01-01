@@ -317,20 +317,33 @@ async function renderPart(
   }
 
   const finalVideoChain = antiBandingExport
-    ? `[${base}]deband=range=16:thr=0.02:blur=0.5,noise=alls=6:allf=t+u,format=yuv420p[video]`
+    ? `[${base}]deband=range=16:1thr=0.02:2thr=0.02:3thr=0.02:blur=1,noise=alls=6:allf=t+u,format=yuv420p[video]`
     : `[${base}]format=yuv420p[video]`;
   filters.push(finalVideoChain);
   const masterPreset = masterAudioPreset ?? "raw";
+  const usesLoudnorm =
+    masterPreset === "youtube_14" || masterPreset === "cinema_24" || masterPreset === "mobile_clarity";
   const masterAudioFilter =
     masterPreset === "youtube_14"
-      ? "loudnorm=I=-14:TP=-1.5:LRA=11"
+      ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95"
       : masterPreset === "cinema_24"
-        ? "loudnorm=I=-24:TP=-2.0:LRA=14"
+        ? "loudnorm=I=-24:TP=-2.0:LRA=14,aresample=48000,alimiter=limit=0.95"
         : masterPreset === "mobile_clarity"
-          ? "highpass=f=80,equalizer=f=2500:t=q:w=1.2:g=2.5,loudnorm=I=-14:TP=-1.5:LRA=9"
+          ? "highpass=f=80,equalizer=f=2500:t=q:w=1.2:g=2.5,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,alimiter=limit=0.95"
           : "alimiter=limit=0.95";
-  filters.push(audio.length === 1 ? "[silence]anull[mix]"
-    : `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0,${masterAudioFilter}[mix]`);
+  if (audio.length === 1) {
+    filters.push("[silence]anull[mix]");
+  } else if (usesLoudnorm) {
+    // Mix an imperceptible -100 dBFS pink dither floor so FFmpeg loudnorm never emits NaN/Inf on silent clips.
+    filters.push(`anoisesrc=d=${duration}:c=pink:r=48000:a=0.00001,aformat=channel_layouts=stereo[dither]`);
+    filters.push(
+      `${audio.join("")}[dither]amix=inputs=${audio.length + 1}:duration=first:normalize=0,${masterAudioFilter}[mix]`,
+    );
+  } else {
+    filters.push(
+      `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0,${masterAudioFilter}[mix]`,
+    );
+  }
   const qualitySide = Math.min(frame.width, frame.height);
   const bitrate = qualitySide <= 720 ? "3200k" : "7500k";
   await writeFile(join(folder, "composition.txt"), filters.join(";\n"), { mode: 0o600 });

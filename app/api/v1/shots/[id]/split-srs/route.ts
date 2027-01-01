@@ -4,9 +4,12 @@ import { getDatabase } from "@/db/client";
 import { dialogueLines, scenes, shots, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
+import { readJson } from "@/lib/http";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { castIds } from "@/modules/story/production";
 import { editUniverseContent } from "@/modules/universe/service";
+
+const splitSrsInput = z.strictObject({});
 
 /**
  * 0-Credit 1-Click Split Multi-Speaker Shot -> Single-Speaker Shot-Reverse-Shot (SRS) Beats:
@@ -25,6 +28,10 @@ export function POST(
       windowSeconds: 300,
     });
     const shotId = z.uuid().parse((await context.params).id);
+    const hasJson = request.headers.get("content-type")?.toLowerCase().includes("application/json");
+    if (hasJson) {
+      splitSrsInput.parse(await readJson(request, 4_000));
+    }
     const db = getDatabase();
 
     const [row] = await db

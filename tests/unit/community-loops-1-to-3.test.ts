@@ -216,14 +216,56 @@ describe("Community Loop 3: Anti-Zoom-Creep, Wide-Lens Face Guard, Deband, Bar B
     expect(detectWideLensFaceDistortionRisk("16mm", "wide_shot", "Establishing shot of the pier").risky).toBe(false);
   });
 
-  it("compiles FFmpeg deband + micro-dither filter chain for dark fog anti-banding", () => {
+  it("compiles valid FFmpeg deband + micro-dither and silence-safe loudnorm filter graphs that execute cleanly", async () => {
     const chain = videoEffectFilters(
       [{ id: "fx1", kind: "deband", intensity: 0.6, enabled: true }],
-      { width: 1280, height: 720 },
+      { width: 320, height: 180 },
     );
-    expect(chain.some((f) => f.startsWith("deband="))).toBe(true);
+    expect(chain.some((f) => f.startsWith("deband=") && f.includes("1thr=") && f.includes("blur=1"))).toBe(true);
     expect(chain.some((f) => f.startsWith("noise="))).toBe(true);
-  });
+
+    // Execute both deband and loudnorm-on-pure-silence through real FFmpeg so invalid AVOptions or NaN crashes are caught immediately
+    const dir = await mkdtemp(join(tmpdir(), "kisalora-deband-loudnorm-"));
+    const outPath = join(dir, "out.mp4");
+    try {
+      await execFile("ffmpeg", [
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x101824:s=320x180:r=24:d=0.6",
+        "-filter_complex",
+        [
+          `[0:v]format=rgba,${chain.join(",")},format=yuv420p[v]`,
+          "anullsrc=r=48000:cl=stereo,atrim=duration=0.6[s1]",
+          "anullsrc=r=48000:cl=stereo,atrim=duration=0.6[s2]",
+          "anoisesrc=d=0.6:c=pink:r=48000:a=0.00001,aformat=channel_layouts=stereo[dither]",
+          "[s1][s2][dither]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95[a]",
+        ].join(";"),
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        outPath,
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it("generates structural musical bar beat-grid markers and snaps V1 cuts safely within asset bounds", () => {
     // 120 BPM, 4 beats/bar => 1 bar = 2000ms

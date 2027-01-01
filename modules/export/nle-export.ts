@@ -14,7 +14,7 @@ import { audioFilter, seconds } from "@/modules/render/filters";
 import { durationMs as totalDurationMs, type Clip } from "@/modules/timeline/composition";
 import { readTimeline } from "@/modules/timeline/service";
 import { captionClipsToSrt } from "@/modules/timeline/srt";
-import { universeAccessCondition } from "@/modules/universe/service";
+import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
 import { buildCmx3600Edl, buildFcpxmlV110, type NleAssetMeta } from "./nle-export-core";
 
 const execFile = promisify(execFileCallback);
@@ -122,6 +122,11 @@ export async function buildNleExportZip(
     )
     .limit(1);
   if (!storyRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  const role = await getUniverseRole(actorId, storyRow.universeId);
+  if (role !== "owner" && role !== "editor") {
+    throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  }
 
   const effective = await db.transaction((tx) => readEffectivePlan(tx, storyRow.ownerUserId, new Date()));
   if (!effective.limits.sequencer) {

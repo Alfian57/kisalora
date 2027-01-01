@@ -104,6 +104,11 @@ export async function auditShotAudioVideo(
     .limit(1);
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
+  const role = await getUniverseRole(actorId, row.universeId);
+  if (role !== "owner" && role !== "editor") {
+    throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  }
+
   const videoAssetId = row.shot.production.videoId ?? row.shot.production.previewVideoId ?? null;
   if (!videoAssetId) throw new ApiError(409, "NO_SHOT_VIDEO", "errors.validation");
 
@@ -148,8 +153,7 @@ export async function auditShotAudioVideo(
         mode = "mock";
         summary = `${summary} [Mock Multimodal Audio Audit verified: clean diegetic audio, zero unwanted AI music.]`;
       } else if (llmMode === "live" && !row.archivedAt && options.providerProcessingAccepted === true) {
-        const [role, effective, geminiModel] = await Promise.all([
-          getUniverseRole(actorId, row.universeId),
+        const [effective, geminiModel] = await Promise.all([
           db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
           resolveAvailableModel(db, {
             kind: "llm",

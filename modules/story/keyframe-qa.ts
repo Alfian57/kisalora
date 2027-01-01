@@ -174,6 +174,11 @@ export async function runShotKeyframeQa(
     .limit(1);
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
+  const role = await getUniverseRole(actorId, row.universeId);
+  if (role !== "owner" && role !== "editor") {
+    throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  }
+
   const targetAssetId =
     options?.assetId
     ?? row.shot.production.pictureId
@@ -365,8 +370,7 @@ export async function runShotKeyframeQa(
         summary: summarized.summary,
       };
     } else if (llmMode === "live" && !row.archivedAt && options.providerProcessingAccepted === true) {
-      const [role, effective, visionModel] = await Promise.all([
-        getUniverseRole(actorId, row.universeId),
+      const [effective, visionModel] = await Promise.all([
         db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
         resolveAvailableModel(db, {
           kind: "llm",
