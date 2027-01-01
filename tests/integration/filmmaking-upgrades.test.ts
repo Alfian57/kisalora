@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { assetFiles } from "@/modules/asset/storage";
 import { buildNleExportZip } from "@/modules/export/nle-export";
+import { MOCK_SYNTHETIC_POLICY } from "@/modules/generation/content-policy";
 import { quoteInput } from "@/modules/generation/contracts";
 import { createCosineEllipticalFeatherMask } from "@/modules/generation/face-patch-core";
 import { queueAssetOutpaint } from "@/modules/generation/outpaint";
@@ -531,9 +532,24 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     expect(roomTone.jobId).toBeTruthy();
     expect(roomTone.prompt).toContain("distant harbor waves");
 
+    // Rejects non-synthetic source media for audio-dubbing (anti-deepfake content policy)
+    await expect(
+      queueEpisodeDubbing(account.id, story.id, {
+        targetLanguage: "id",
+        sourceAssetId: vidId,
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "CONTENT_POLICY_VIOLATION" });
+
+    // Synthetic-provenance loop derived via 0-credit Seamless Loop passes policy and queues dubbing
+    await db
+      .update(storedImages)
+      .set({ syntheticPolicyVersion: MOCK_SYNTHETIC_POLICY })
+      .where(eq(storedImages.id, crossfade.assetId));
+
     const dubbed = await queueEpisodeDubbing(account.id, story.id, {
       targetLanguage: "id",
-      sourceAssetId: vidId,
+      sourceAssetId: crossfade.assetId,
       idempotencyKey: randomUUID(),
     });
     expect(dubbed.jobId).toBeTruthy();
