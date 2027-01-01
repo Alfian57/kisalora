@@ -14,8 +14,10 @@ import {
   storedImages,
 } from "@/db/schema";
 import { assetFiles } from "@/modules/asset/storage";
+import { buildNleExportZip } from "@/modules/export/nle-export";
 import { quoteInput } from "@/modules/generation/contracts";
 import { createCosineEllipticalFeatherMask } from "@/modules/generation/face-patch-core";
+import { queueAssetOutpaint } from "@/modules/generation/outpaint";
 import {
   cropAssetTelephoto,
   extractCharacterFaceOnlyCrop,
@@ -35,8 +37,13 @@ import {
   createLocation,
 } from "@/modules/story/references";
 import { createScene, createShot, createStory } from "@/modules/story/service";
+import { runTimelineAutoReframe } from "@/modules/timeline/auto-reframe";
+import { applyBeatGridToComposition } from "@/modules/timeline/beat-grid";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { inspectNeighborCut } from "@/modules/timeline/cut-inspect";
+import { queueEpisodeDubbing } from "@/modules/timeline/dub-episode";
+import { queueContinuousRoomToneBed } from "@/modules/timeline/room-tone";
+import { generateSeamlessLoopAsset } from "@/modules/timeline/seamless-loop";
 import { saveTimeline } from "@/modules/timeline/service";
 import { fixture, grantPlan, startTestDatabase } from "./database";
 
@@ -405,4 +412,138 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     expect(inspected.boundaryBefore?.axisLineCrossed).toBe(true); // left-to-right -> right-to-left!
     expect(inspected.boundaryBefore?.colorDriftWarning).toBe(true); // green vs orange!
   }, 45_000);
+
+  it("exercises Seamless Loop, NLE Pro Export ZIP, Auto-Reframe, Outpaint, Room-Tone, Dubbing, Beat-Grid & Mock Multimodal Audits end-to-end", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+
+    const wideImg = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 80, g: 110, b: 140 }, "wide.png");
+    const vidId = await seedMockVideoAsset(account.id, project.id);
+
+    // 1. 0-credit Seamless Crossfade Loop & Boomerang MP4 persisted to PostgreSQL + storage
+    const crossfade = await generateSeamlessLoopAsset(db, account.id, vidId, {
+      mode: "crossfade",
+      crossfadeSeconds: 0.3,
+      title: "Harbor Loop",
+    });
+    expect(crossfade.creditsUsed).toBe(0);
+    expect(crossfade.bytes).toBeGreaterThan(1000);
+
+    const boomerang = await generateSeamlessLoopAsset(db, account.id, vidId, {
+      mode: "boomerang",
+    });
+    expect(boomerang.durationMs).toBeGreaterThanOrEqual(2000);
+
+    // 2. Story, Scene (with Location sound details), Shot with video & dialogue
+    const loc = await createLocation(account.id, project.id, {
+      name: "Mist Pier",
+      description: "Quiet wooden pier in dawn fog",
+      imageId: null,
+      details: { weather: "light fog", sound: "distant harbor waves", space: "exterior" },
+    });
+    await approveLocation(account.id, loc.versionId);
+
+    const story = await createStory(account.id, project.id, { title: "Ep 3", synopsis: "Full suite" });
+    const scene = await createScene(account.id, story.id, {
+      title: "Pier Dawn",
+      summary: "Opening",
+      locationVersionId: loc.versionId,
+    });
+    const shot = await createShot(account.id, scene.id, {
+      title: "Dawn Shot",
+      action: "Elara stands on the wooden pier",
+      camera: "wide",
+      characterVersionId: null,
+      durationMs: 4000,
+      production: {
+        status: "approved",
+        pictureId: wideImg.id,
+        videoId: vidId,
+        keyframeQaSummary: {
+          assetId: wideImg.id,
+          checkedAt: new Date().toISOString(),
+          mode: "deterministic",
+          passedCount: 10,
+          totalChecks: 10,
+          verdict: "pass",
+          score: 95,
+          failedCodes: [],
+          faceBox2d: [150, 300, 450, 500],
+        },
+      },
+    });
+
+    // 3. Beat-Grid + Auto-Reframe (16:9 -> 9:16) using faceBox2d focal point
+    const v1Clip = { ...createClip("V1", 0, 2300, wideImg.id), shotId: shot.id };
+    const c1Clip = {
+      ...createClip("C1", 0, 2000, null),
+      text: "Listen to the tide.",
+    };
+    const beatRes = applyBeatGridToComposition(
+      { ...emptyComposition(), clips: [v1Clip, c1Clip] },
+      { bpm: 120, beatsPerBar: 4, offsetMs: 0, snapV1Cuts: true },
+      new Map([[wideImg.id, 4000]]),
+    );
+    expect(beatRes.markersAdded).toBeGreaterThan(0);
+
+    await saveTimeline(account.id, story.id, {
+      revision: 0,
+      composition: beatRes.composition,
+    });
+    const reframed = await runTimelineAutoReframe(account.id, story.id, {
+      revision: 1,
+      targetAspect: "9:16",
+    });
+    expect(reframed.targetAspect).toBe("9:16");
+    expect(reframed.reframedCount).toBe(1);
+
+    // 4. NLE Pro Export ZIP (FCPXML + EDL + SRT + media + stems)
+    const nlePack = await buildNleExportZip(account.id, story.id, {
+      includeMedia: true,
+      includeAudioStems: true,
+    });
+    expect(nlePack.fileName).toMatch(/-nle-pack\.zip$/);
+    expect(nlePack.buffer.byteLength).toBeGreaterThan(500);
+
+    // 5. Outpainting (16:9 -> 9:16) queued and processed through worker
+    const outpaintJob = await queueAssetOutpaint(
+      db,
+      account.id,
+      wideImg.id,
+      { targetAspect: "9:16", prompt: "Extend misty harbor sky and wooden planks" },
+      randomUUID(),
+    );
+    await processGeneration(db, outpaintJob.jobId);
+    const [outpainted] = await db
+      .select()
+      .from(storedImages)
+      .where(eq(storedImages.generationJobId, outpaintJob.jobId));
+    expect(outpainted?.readyAt).toBeTruthy();
+
+    // 6. Continuous Room-Tone Bed & Episode Dubbing queueing in mock mode
+    const roomTone = await queueContinuousRoomToneBed(account.id, story.id, {
+      sceneId: scene.id,
+      durationSeconds: 10,
+      customAmbienceNote: "subtle creaking wood",
+      idempotencyKey: randomUUID(),
+    });
+    expect(roomTone.jobId).toBeTruthy();
+    expect(roomTone.prompt).toContain("distant harbor waves");
+
+    const dubbed = await queueEpisodeDubbing(account.id, story.id, {
+      targetLanguage: "id",
+      sourceAssetId: vidId,
+      idempotencyKey: randomUUID(),
+    });
+    expect(dubbed.jobId).toBeTruthy();
+    expect(dubbed.targetLanguage).toBe("id");
+
+    // 7. Mock Multimodal Audio Audit & Vision Keyframe QA branches
+    const audioMock = await auditShotAudioVideo(account.id, shot.id, { useMultimodal: true });
+    expect(audioMock.mode).toBe("mock");
+
+    const qaVisionMock = await runShotKeyframeQa(account.id, shot.id, { useVision: true });
+    expect(qaVisionMock.mode).toBe("vision");
+  }, 60_000);
 });
