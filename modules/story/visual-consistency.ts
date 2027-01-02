@@ -554,6 +554,12 @@ export async function analyzeShotVisualConsistency(
             jsonMode: true,
             maxOutputTokens: 350,
             temperature: 0.1,
+            logContext: {
+              feature: "visual_consistency",
+              ownerUserId: row.ownerUserId,
+              estimatedCostMicroUsd: cost,
+              processSource: "web",
+            },
             messages: [{ role: "user", content: promptText, images }],
           },
           () => "{}",

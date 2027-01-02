@@ -70,6 +70,27 @@ export type ExtractedStemFile = {
   bytes: number;
 };
 
+export type ProviderExecutionTelemetry = {
+  keyId?: string | null;
+  keyLabel?: string | null;
+  keyPrefix?: string | null;
+  failoverAttempts?: number;
+  failoverErrors?: string[];
+  authSource?: "db_pool" | "adc_env" | "mock";
+  region?: string;
+  httpStatus?: number | null;
+  providerRequestId?: string | null;
+  providerModelId?: string | null;
+};
+
+export type AiProviderCallContext = {
+  feature?: string;
+  ownerUserId?: string | null;
+  jobId?: string | null;
+  estimatedCostMicroUsd?: number | null;
+  processSource?: "web" | "worker";
+};
+
 export type MediaExecutionOutcome =
   | {
       kind: "async_submitted";
@@ -78,6 +99,7 @@ export type MediaExecutionOutcome =
       endpoint: string;
       keyId: string | null;
       targetLanguage?: string;
+      telemetry?: ProviderExecutionTelemetry;
     }
   | {
       kind: "direct_file";
@@ -86,6 +108,7 @@ export type MediaExecutionOutcome =
       bytesWritten: number;
       extraMeta?: Record<string, unknown>;
       additionalStems?: ExtractedStemFile[];
+      telemetry?: ProviderExecutionTelemetry;
     }
   | {
       kind: "url";
@@ -93,11 +116,12 @@ export type MediaExecutionOutcome =
       endpoint: string;
       keyId: string | null;
       extraMeta?: Record<string, unknown>;
+      telemetry?: ProviderExecutionTelemetry;
     };
 
 export type MediaAsyncPollResult =
-  | { kind: "url"; url: string; authBearerToken?: string }
-  | { kind: "direct_file"; bytesWritten: number };
+  | { kind: "url"; url: string; authBearerToken?: string; pollCount?: number }
+  | { kind: "direct_file"; bytesWritten: number; pollCount?: number };
 
 export interface MediaProviderAdapter {
   readonly provider: ActiveAiProvider;
@@ -151,6 +175,8 @@ export type LlmRequest = {
   responseSchema?: Record<string, unknown>;
   /** Database handle for reading dynamic provider configs & encrypted keys. */
   db?: Database;
+  /** Optional safe caller metadata for AI provider usage logs. */
+  logContext?: AiProviderCallContext;
 };
 
 export type LlmResponse = {
@@ -162,6 +188,7 @@ export type LlmResponse = {
     outputTokens?: number;
     cachedTokens?: number;
   };
+  telemetry?: ProviderExecutionTelemetry;
 };
 
 export type MediaKind = Exclude<ModelKind, "llm">;

@@ -14,6 +14,7 @@ import { compositionSchema, sourceSpanMs, type Clip, type Composition } from "@/
 import { textPresets } from "@/modules/timeline/text";
 import { audioFilter } from "@/modules/render/filters";
 import { transcribeElevenLabsScribe } from "./providers/elevenlabs";
+import { recordAiProviderLog } from "./providers/usage-logger";
 
 const execFile = promisify(execFileCallback);
 
@@ -211,7 +212,11 @@ export const captionTaskSchema = z.object({
 });
 
 export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, providerRequest?: {
-  requestId: string | null; endpoint: string | null; onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
+  requestId: string | null;
+  endpoint: string | null;
+  jobId?: string | null;
+  estimatedCostMicroUsd?: number | null;
+  onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
 }) {
   const task = captionTaskSchema.parse(quote.taskInput);
   const { input, composition } = task;
@@ -227,13 +232,48 @@ export async function executeCaptionTask(db: Database, quote: typeof generationQ
     const mixed = await extractMixedAudioToMp3(selection, new Map(assets.map((asset) => [asset.id, asset])));
     try {
       await providerRequest?.onSubmitted?.(`scribe:${quote.id}`, task.endpoint);
-      const result = await transcribeElevenLabsScribe(db, { audioPath: mixed.mp3Path, mime: "audio/mpeg", language: input.language });
+      const result = await transcribeElevenLabsScribe(db, {
+        audioPath: mixed.mp3Path,
+        mime: "audio/mpeg",
+        language: input.language,
+        logContext: {
+          feature: "auto_caption",
+          ownerUserId: quote.ownerUserId,
+          jobId: providerRequest?.jobId ?? null,
+          estimatedCostMicroUsd: providerRequest?.estimatedCostMicroUsd ?? null,
+          processSource: "worker",
+        },
+      });
       words = result.words.length ? result.words : tokenizeToWords(result.text, 0, selection.durationMs);
     } finally { await rm(mixed.folder, { recursive: true, force: true }); }
   } else {
+    const mockStartedAt = new Date();
     const dialogue = await db.select({ text: dialogueLines.text, startMs: dialogueLines.startMs, endMs: dialogueLines.endMs })
       .from(dialogueLines).where(eq(dialogueLines.storyId, quote.parameters.storyId!));
     words = buildMockTranscriptionWords(selection, input.language, dialogue);
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "mock",
+      category: "audio_tool",
+      operation: "scribe_stt",
+      feature: "auto_caption",
+      modelCode: "audio-scribe",
+      providerModelId: "scribe_v3",
+      endpoint: task.endpoint,
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt: mockStartedAt,
+      jobId: providerRequest?.jobId ?? null,
+      ownerUserId: quote.ownerUserId,
+      estimatedCostMicroUsd: 0,
+      actualCostMicroUsd: 0,
+      metadata: {
+        authSource: "mock",
+        outputKind: "transcript",
+        wordCount: words.length,
+        processSource: "worker",
+      },
+    });
   }
   const captions = buildCaptionClipsFromWords(words, { offsetMs: selection.rangeStartMs,
     maxWordsPerCue: input.maxWordsPerCue, stylePreset: input.stylePreset, maxEndMs: selection.rangeEndMs });

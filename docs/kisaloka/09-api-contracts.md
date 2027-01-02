@@ -124,6 +124,7 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,PATCH | /admin/accounts/registration-policy | `{blockDisposableEmails:boolean,allowedDomains:string[]}`. PATCH requires step-up |
 | GET,POST | /account/ban-appeal | authenticated verified customer, including banned customers. GET returns the current or latest ban and appeal. POST `{banId,message}` creates one appeal for active own ban |
 | GET | /admin/ai-providers | 4-provider status, dynamic allowlisted config, masked credentials & USD spend summary |
+| GET | /admin/ai-providers/logs | paginated AI provider usage & latency logs (`provider`, `providerMode`, `category`, `status`, `range`, `q`, `page`, `limit`) with avg/P95 latency, success rate, live cost & failover metrics; supports `format=csv` formula-safe export |
 | PATCH | /admin/ai-providers/:provider | step-up protected dynamic provider config, region/workspace/authMode & budget caps + audit |
 | POST | /admin/ai-providers/:provider/test-connection | free read-only provider connection & auth check + audit |
 | GET,POST | /admin/ai-providers/:provider/keys | list masked keys or add encrypted API key / Vertex SA/WIF JSON (step-up protected) + audit |

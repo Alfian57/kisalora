@@ -24,6 +24,7 @@ import type {
   MediaGenerationInput,
   MediaProviderAdapter,
 } from "./types";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const openAiCompatibleSchema = z.object({
   choices: z
@@ -132,7 +133,7 @@ export async function completeAlibabaLlm(
     return { role: msg.role, content: contentParts };
   });
 
-  const { result } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+  const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
     const response = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
       method: "POST",
       signal: AbortSignal.timeout(90_000),
@@ -167,6 +168,7 @@ export async function completeAlibabaLlm(
     }
     return {
       text,
+      httpStatus: response.status,
       usage: {
         inputTokens: parsed.usage?.prompt_tokens,
         outputTokens: parsed.usage?.completion_tokens,
@@ -174,12 +176,24 @@ export async function completeAlibabaLlm(
     };
   });
 
-  return {
-    text: result.text,
+  const response: LlmResponse = {
+    text: exec.result.text,
     provider: "alibaba",
     model: modelId,
-    usage: result.usage,
+    usage: exec.result.usage,
   };
+  attachExecutionTelemetry(response, {
+    keyId: exec.keyId,
+    keyLabel: exec.keyLabel,
+    keyPrefix: exec.keyPrefix,
+    failoverAttempts: exec.failoverAttempts,
+    failoverErrors: exec.failoverErrors,
+    authSource: "db_pool",
+    region: config.endpointConfig.region ?? config.region,
+    httpStatus: exec.result.httpStatus,
+    providerModelId: modelId,
+  });
+  return response;
 }
 
 function extractAlibabaImageUrl(data: Record<string, unknown>): string | null {
@@ -234,7 +248,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       const isSheet = Boolean(input.parameters.sheetLayout || input.parameters.locationMultiAngle);
       const maxRefs = capabilities.maxReferences ?? 0;
 
-      const { result, keyId } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
         const content: Array<{ text: string } | { image: string }> = [];
         for (const ref of input.references.slice(0, maxRefs)) {
           const rawBuf = await readSafeFileBuffer(ref.path, 15_000_000, "alibaba");
@@ -305,15 +319,27 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
         });
       });
 
-      if (result.mode === "url") {
-        return { kind: "url", url: result.url, endpoint, keyId };
+      const telemetry = {
+        keyId: exec.keyId,
+        keyLabel: exec.keyLabel,
+        keyPrefix: exec.keyPrefix,
+        failoverAttempts: exec.failoverAttempts,
+        failoverErrors: exec.failoverErrors,
+        authSource: "db_pool" as const,
+        region: config.endpointConfig.region ?? config.region,
+        httpStatus: 200,
+        providerModelId: modelId,
+      };
+      if (exec.result.mode === "url") {
+        return { kind: "url", url: exec.result.url, endpoint, keyId: exec.keyId, telemetry };
       }
       return {
         kind: "async_submitted",
         operation: "alibaba_image",
-        requestId: result.taskId,
+        requestId: exec.result.taskId,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: { ...telemetry, providerRequestId: exec.result.taskId },
       };
     }
 
@@ -338,7 +364,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
         input.parameters.resolution ?? capabilities.resolution,
       );
 
-      const { result: taskId, keyId } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
         const media: Array<{ type: string; url: string }> = [];
         const positionalNotes: string[] = [];
 
@@ -465,9 +491,21 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation: "alibaba_video",
-        requestId: taskId,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.endpointConfig.region ?? config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -557,7 +595,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       );
 
       if (poll.done) {
-        return { kind: "url", url: poll.url };
+        return { kind: "url", url: poll.url, pollCount: polls };
       }
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));

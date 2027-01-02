@@ -37,6 +37,46 @@ CREATE TABLE "ai_provider_spend_ledger" (
 	CONSTRAINT "ai_provider_spend_amounts_check" CHECK ("ai_provider_spend_ledger"."estimated_micro_usd" >= 0 AND ("ai_provider_spend_ledger"."actual_micro_usd" IS NULL OR "ai_provider_spend_ledger"."actual_micro_usd" >= 0))
 );
 --> statement-breakpoint
+CREATE TABLE "ai_provider_logs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"provider" varchar(24) NOT NULL,
+	"provider_mode" varchar(8) NOT NULL,
+	"category" varchar(24) NOT NULL,
+	"operation" varchar(48) NOT NULL,
+	"feature" varchar(48) DEFAULT 'general' NOT NULL,
+	"model_code" varchar(48),
+	"provider_model_id" varchar(80),
+	"endpoint" varchar(160),
+	"status" varchar(16) NOT NULL,
+	"http_status" integer,
+	"response_time_ms" integer NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	"completed_at" timestamp with time zone NOT NULL,
+	"provider_key_id" uuid,
+	"key_label_snapshot" varchar(80),
+	"key_prefix_snapshot" varchar(64),
+	"failover_attempts" integer DEFAULT 0 NOT NULL,
+	"job_id" uuid,
+	"owner_user_id" uuid,
+	"provider_request_id" varchar(160),
+	"input_tokens" integer,
+	"output_tokens" integer,
+	"cached_tokens" integer,
+	"estimated_cost_micro_usd" bigint,
+	"actual_cost_micro_usd" bigint,
+	"error_code" varchar(64),
+	"error_category" varchar(32),
+	"error_message" text,
+	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "ai_provider_logs_provider_check" CHECK ("ai_provider_logs"."provider" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')),
+	CONSTRAINT "ai_provider_logs_mode_check" CHECK ("ai_provider_logs"."provider_mode" IN ('live', 'mock')),
+	CONSTRAINT "ai_provider_logs_category_check" CHECK ("ai_provider_logs"."category" IN ('media', 'llm', 'audio_tool', 'health_check')),
+	CONSTRAINT "ai_provider_logs_status_check" CHECK ("ai_provider_logs"."status" IN ('SUCCESS', 'ERROR', 'TIMEOUT', 'BLOCKED')),
+	CONSTRAINT "ai_provider_logs_timing_check" CHECK ("ai_provider_logs"."response_time_ms" >= 0 AND "ai_provider_logs"."failover_attempts" >= 0),
+	CONSTRAINT "ai_provider_logs_metrics_check" CHECK (("ai_provider_logs"."input_tokens" IS NULL OR "ai_provider_logs"."input_tokens" >= 0) AND ("ai_provider_logs"."output_tokens" IS NULL OR "ai_provider_logs"."output_tokens" >= 0) AND ("ai_provider_logs"."cached_tokens" IS NULL OR "ai_provider_logs"."cached_tokens" >= 0) AND ("ai_provider_logs"."estimated_cost_micro_usd" IS NULL OR "ai_provider_logs"."estimated_cost_micro_usd" >= 0) AND ("ai_provider_logs"."actual_cost_micro_usd" IS NULL OR "ai_provider_logs"."actual_cost_micro_usd" >= 0))
+);
+--> statement-breakpoint
 CREATE TABLE "credit_reset_runs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"schedule_id" uuid NOT NULL,
@@ -202,6 +242,9 @@ ALTER TABLE "vouchers" ADD COLUMN "dodo_synced_at" timestamp with time zone;--> 
 ALTER TABLE "ai_provider_configs" ADD CONSTRAINT "ai_provider_configs_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_provider_spend_ledger" ADD CONSTRAINT "ai_provider_spend_ledger_job_id_generation_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."generation_jobs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_provider_spend_ledger" ADD CONSTRAINT "ai_provider_spend_ledger_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_provider_logs" ADD CONSTRAINT "ai_provider_logs_provider_key_id_provider_api_keys_id_fk" FOREIGN KEY ("provider_key_id") REFERENCES "public"."provider_api_keys"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_provider_logs" ADD CONSTRAINT "ai_provider_logs_job_id_generation_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."generation_jobs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_provider_logs" ADD CONSTRAINT "ai_provider_logs_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "credit_reset_runs" ADD CONSTRAINT "credit_reset_runs_schedule_id_credit_reset_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."credit_reset_schedules"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "credit_reset_runs" ADD CONSTRAINT "credit_reset_runs_triggered_by_users_id_fk" FOREIGN KEY ("triggered_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "credit_reset_schedules" ADD CONSTRAINT "credit_reset_schedules_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -215,6 +258,13 @@ ALTER TABLE "user_onboarding_responses" ADD CONSTRAINT "user_onboarding_response
 CREATE INDEX "ai_provider_spend_provider_created_idx" ON "ai_provider_spend_ledger" USING btree ("provider","created_at");--> statement-breakpoint
 CREATE INDEX "ai_provider_spend_job_idx" ON "ai_provider_spend_ledger" USING btree ("job_id");--> statement-breakpoint
 CREATE INDEX "ai_provider_spend_active_idx" ON "ai_provider_spend_ledger" USING btree ("provider","status","created_at") WHERE "ai_provider_spend_ledger"."status" IN ('RESERVED', 'COMMITTED');--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_created_idx" ON "ai_provider_logs" USING btree ("created_at","id");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_provider_created_idx" ON "ai_provider_logs" USING btree ("provider","created_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_status_created_idx" ON "ai_provider_logs" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_mode_created_idx" ON "ai_provider_logs" USING btree ("provider_mode","created_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_category_created_idx" ON "ai_provider_logs" USING btree ("category","created_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_job_idx" ON "ai_provider_logs" USING btree ("job_id");--> statement-breakpoint
+CREATE INDEX "ai_provider_logs_key_idx" ON "ai_provider_logs" USING btree ("provider_key_id","created_at");--> statement-breakpoint
 CREATE INDEX "credit_reset_runs_schedule_idx" ON "credit_reset_runs" USING btree ("schedule_id","started_at");--> statement-breakpoint
 CREATE INDEX "credit_reset_schedules_due_idx" ON "credit_reset_schedules" USING btree ("active","next_run_at");--> statement-breakpoint
 CREATE INDEX "provider_api_keys_priority_idx" ON "provider_api_keys" USING btree ("provider","enabled","priority","created_at");--> statement-breakpoint

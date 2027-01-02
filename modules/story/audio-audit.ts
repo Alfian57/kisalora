@@ -219,6 +219,12 @@ export async function auditShotAudioVideo(
                   responseSchema: MULTIMODAL_AUDIO_AUDIT_SCHEMA,
                   maxOutputTokens: 600,
                   temperature: 0.1,
+                  logContext: {
+                    feature: "audio_audit",
+                    ownerUserId: row.ownerUserId,
+                    estimatedCostMicroUsd: estimatedCost,
+                    processSource: "web",
+                  },
                   messages: [
                     {
                       role: "user",

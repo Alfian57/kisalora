@@ -25,6 +25,7 @@ import {
   getDecryptedProviderCredentialById,
   listProviderKeys,
 } from "./key-pool";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
@@ -312,7 +313,16 @@ export async function executeWithVertexAuth<T>(
   db: Database,
   operation: (ctx: VertexAuthContext) => Promise<T>,
   options?: { preferredKeyId?: string | null; allowDisabled?: boolean },
-): Promise<{ result: T; keyId: string | null }> {
+): Promise<{
+  result: T;
+  keyId: string | null;
+  keyLabel?: string | null;
+  keyPrefix?: string | null;
+  failoverAttempts?: number;
+  failoverErrors?: string[];
+  authSource?: "db_pool" | "adc_env";
+  region?: string;
+}> {
   const config = await getEffectiveProviderConfig(db, "vertex");
   if (!config.enabled && !options?.allowDisabled) {
     throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
@@ -324,7 +334,7 @@ export async function executeWithVertexAuth<T>(
   const videoStorageUri = config.endpointConfig.videoStorageUri ?? null;
 
   if (options?.preferredKeyId) {
-    return executeWithProviderKey(
+    const exec = await executeWithProviderKey(
       db,
       "vertex",
       async (cred) => {
@@ -348,6 +358,7 @@ export async function executeWithVertexAuth<T>(
       },
       { preferredKeyId: options.preferredKeyId },
     );
+    return { ...exec, authSource: "db_pool", region: location };
   }
 
   const dbKeys = authMode === "adc_env"
@@ -355,7 +366,7 @@ export async function executeWithVertexAuth<T>(
     : (await listProviderKeys(db, "vertex")).filter((k) => k.enabled);
 
   if (authMode === "db_pool" || (authMode === "auto" && dbKeys.length > 0)) {
-    return executeWithProviderKey(db, "vertex", async (cred) => {
+    const exec = await executeWithProviderKey(db, "vertex", async (cred) => {
       const cacheKey = cred.keyId ?? "vertex-db";
       return runWithVertex401Retry(
         cacheKey,
@@ -374,26 +385,46 @@ export async function executeWithVertexAuth<T>(
         },
       );
     });
+    return { ...exec, authSource: "db_pool", region: location };
   }
 
   // Server-side ADC / WIF / GOOGLE_APPLICATION_CREDENTIALS
-  const result = await runWithVertex401Retry(
-    "adc-server",
-    mintAccessTokenFromAdc,
-    (token) => {
-      const projectId = resolveProjectId(config, token.projectId);
-      return operation({
-        accessToken: token.accessToken,
-        projectId,
-        location,
-        videoLocation,
-        videoStorageUri,
-        keyId: null,
-        authSource: "adc_env",
-      });
-    },
-  );
-  return { result, keyId: null };
+  try {
+    const result = await runWithVertex401Retry(
+      "adc-server",
+      mintAccessTokenFromAdc,
+      (token) => {
+        const projectId = resolveProjectId(config, token.projectId);
+        return operation({
+          accessToken: token.accessToken,
+          projectId,
+          location,
+          videoLocation,
+          videoStorageUri,
+          keyId: null,
+          authSource: "adc_env",
+        });
+      },
+    );
+    return {
+      result,
+      keyId: null,
+      keyLabel: "Server ADC",
+      keyPrefix: null,
+      failoverAttempts: 0,
+      authSource: "adc_env",
+      region: location,
+    };
+  } catch (err) {
+    attachExecutionTelemetry(err, {
+      keyId: null,
+      keyLabel: "Server ADC",
+      authSource: "adc_env",
+      region: location,
+      failoverAttempts: 0,
+    });
+    throw err;
+  }
 }
 
 /**

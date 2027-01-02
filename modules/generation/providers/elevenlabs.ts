@@ -18,12 +18,14 @@ import {
 } from "./key-pool";
 import { readSafeFileBuffer } from "./media-utils";
 import type {
+  AiProviderCallContext,
   ExtractedStemFile,
   MediaAsyncPollResult,
   MediaExecutionOutcome,
   MediaGenerationInput,
   MediaProviderAdapter,
 } from "./types";
+import { classifyProviderLogError, recordAiProviderLog } from "./usage-logger";
 
 export type ModelCode = string;
 
@@ -244,7 +246,7 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
     }
 
     if (operation === "lipsync") {
-      const { result, keyId } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
         if (!input.videoReference || !input.audioReference) {
           throw new ProviderApiError({
             provider: "elevenlabs",
@@ -282,12 +284,30 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         }
         return data.lipsync_id;
       });
-      return { kind: "async_submitted", operation: "lipsync", requestId: result, endpoint, keyId };
+      return {
+        kind: "async_submitted",
+        operation: "lipsync",
+        requestId: exec.result,
+        endpoint,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.endpointConfig.dataResidency ?? config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: providerModelId || "eleven_lipsync_v1",
+        },
+      };
     }
 
     if (operation === "dubbing") {
       const targetLanguage = (input.parameters.targetLanguage || input.parameters.language || "en").slice(0, 10);
-      const { result, keyId } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
         if (!input.audioReference && !input.videoReference) {
           throw new ProviderApiError({
             provider: "elevenlabs",
@@ -326,10 +346,29 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         }
         return data.dubbing_id;
       });
-      return { kind: "async_submitted", operation: "dubbing", requestId: result, endpoint, keyId, targetLanguage };
+      return {
+        kind: "async_submitted",
+        operation: "dubbing",
+        requestId: exec.result,
+        endpoint,
+        keyId: exec.keyId,
+        targetLanguage,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.endpointConfig.dataResidency ?? config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: providerModelId || "dubbing_v1",
+        },
+      };
     }
 
-    const { result, keyId } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+    const exec = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
       let audioBytes: Buffer;
       let extraMeta: Record<string, unknown> | undefined;
       let additionalStems: ExtractedStemFile[] | undefined;
@@ -659,10 +698,21 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
     return {
       kind: "direct_file",
       endpoint,
-      keyId,
-      bytesWritten: result.bytesWritten,
-      extraMeta: result.extraMeta,
-      ...(result.additionalStems?.length ? { additionalStems: result.additionalStems } : {}),
+      keyId: exec.keyId,
+      bytesWritten: exec.result.bytesWritten,
+      extraMeta: exec.result.extraMeta,
+      ...(exec.result.additionalStems?.length ? { additionalStems: exec.result.additionalStems } : {}),
+      telemetry: {
+        keyId: exec.keyId,
+        keyLabel: exec.keyLabel,
+        keyPrefix: exec.keyPrefix,
+        failoverAttempts: exec.failoverAttempts,
+        failoverErrors: exec.failoverErrors,
+        authSource: "db_pool",
+        region: config.endpointConfig.dataResidency ?? config.region,
+        httpStatus: 200,
+        providerModelId: providerModelId || operation,
+      },
     };
   },
 
@@ -781,10 +831,10 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
 
       if (statusResult.result.done) {
         if ("bytesWritten" in statusResult.result && typeof statusResult.result.bytesWritten === "number") {
-          return { kind: "direct_file", bytesWritten: statusResult.result.bytesWritten };
+          return { kind: "direct_file", bytesWritten: statusResult.result.bytesWritten, pollCount: polls };
         }
         if ("url" in statusResult.result && statusResult.result.url) {
-          return { kind: "url", url: statusResult.result.url };
+          return { kind: "url", url: statusResult.result.url, pollCount: polls };
         }
       }
 
@@ -821,111 +871,256 @@ export async function transcribeElevenLabsScribe(
     mime: string;
     language?: string;
     modelId?: string;
+    logContext?: AiProviderCallContext;
   },
 ): Promise<{ text: string; words: Array<{ text: string; startMs: number; endMs: number }> }> {
-  const config = await getEffectiveProviderConfig(db, "elevenlabs");
-  if (!config.enabled) {
-    throw new ProviderApiError({
-      provider: "elevenlabs",
-      message: "ElevenLabs provider is disabled.",
-      status: 503,
-      code: "PROVIDER_DISABLED",
-      category: "MODEL_PERMISSION",
-      shouldFailover: false,
-    });
-  }
-  const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
-  const audioBuf = await readSafeFileBuffer(input.audioPath, 50_000_000, "elevenlabs");
-  const { result } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
-    const form = new FormData();
-    form.append("model_id", input.modelId || "scribe_v3");
-    form.append("file", new Blob([new Uint8Array(audioBuf)], { type: input.mime }), "audio.mp3");
-    form.append("timestamps_granularity", "word");
-    form.append("diarize", "true");
-    if (input.language && input.language !== "auto") {
-      form.append("language_code", input.language.slice(0, 10));
-    }
-    const res = await fetch(`${baseUrl}/v1/speech-to-text`, {
-      method: "POST",
-      headers: { "xi-api-key": apiKey },
-      body: form,
-      signal: AbortSignal.timeout(180_000),
-    });
-    if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Scribe Speech-to-Text");
-    return (await res.json()) as {
-      text?: string;
-      words?: Array<{ text?: string; start?: number; end?: number; type?: string }>;
-    };
-  });
+  const startedAt = new Date();
+  const modelId = input.modelId || "scribe_v3";
+  const endpoint = `elevenlabs/speech-to-text/${modelId}`;
+  const ctx = input.logContext;
+  let region = "global";
 
-  const words = (result.words ?? [])
-    .filter(
-      (w) =>
-        w.type !== "spacing"
-        && typeof w.text === "string"
-        && w.text.trim().length > 0
-        && typeof w.start === "number"
-        && typeof w.end === "number",
-    )
-    .map((w) => ({
-      text: w.text!.trim().slice(0, 80),
-      startMs: Math.max(0, Math.round(w.start! * 1000)),
-      endMs: Math.max(Math.round(w.start! * 1000) + 60, Math.round(w.end! * 1000)),
-    }));
-  return {
-    text: (result.text ?? "").trim(),
-    words,
-  };
+  try {
+    const config = await getEffectiveProviderConfig(db, "elevenlabs");
+    region = config.endpointConfig.dataResidency ?? config.region;
+    if (!config.enabled) {
+      throw new ProviderApiError({
+        provider: "elevenlabs",
+        message: "ElevenLabs provider is disabled.",
+        status: 503,
+        code: "PROVIDER_DISABLED",
+        category: "MODEL_PERMISSION",
+        shouldFailover: false,
+      });
+    }
+    const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
+    const audioBuf = await readSafeFileBuffer(input.audioPath, 50_000_000, "elevenlabs");
+    const exec = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+      const form = new FormData();
+      form.append("model_id", modelId);
+      form.append("file", new Blob([new Uint8Array(audioBuf)], { type: input.mime }), "audio.mp3");
+      form.append("timestamps_granularity", "word");
+      form.append("diarize", "true");
+      if (input.language && input.language !== "auto") {
+        form.append("language_code", input.language.slice(0, 10));
+      }
+      const res = await fetch(`${baseUrl}/v1/speech-to-text`, {
+        method: "POST",
+        headers: { "xi-api-key": apiKey },
+        body: form,
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Scribe Speech-to-Text");
+      return (await res.json()) as {
+        text?: string;
+        words?: Array<{ text?: string; start?: number; end?: number; type?: string }>;
+      };
+    });
+
+    const words = (exec.result.words ?? [])
+      .filter(
+        (w) =>
+          w.type !== "spacing"
+          && typeof w.text === "string"
+          && w.text.trim().length > 0
+          && typeof w.start === "number"
+          && typeof w.end === "number",
+      )
+      .map((w) => ({
+        text: w.text!.trim().slice(0, 80),
+        startMs: Math.max(0, Math.round(w.start! * 1000)),
+        endMs: Math.max(Math.round(w.start! * 1000) + 60, Math.round(w.end! * 1000)),
+      }));
+
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "audio_tool",
+      operation: "scribe_stt",
+      feature: ctx?.feature ?? "auto_caption",
+      modelCode: "audio-scribe",
+      providerModelId: modelId,
+      endpoint,
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt,
+      providerKeyId: exec.keyId,
+      keyLabelSnapshot: exec.keyLabel ?? null,
+      keyPrefixSnapshot: exec.keyPrefix ?? null,
+      failoverAttempts: exec.failoverAttempts ?? 0,
+      jobId: ctx?.jobId ?? null,
+      ownerUserId: ctx?.ownerUserId ?? null,
+      estimatedCostMicroUsd: ctx?.estimatedCostMicroUsd ?? null,
+      actualCostMicroUsd: ctx?.estimatedCostMicroUsd ?? null,
+      metadata: {
+        region,
+        authSource: "db_pool",
+        outputKind: "transcript",
+        wordCount: words.length,
+        ...(exec.failoverErrors?.length ? { failoverErrors: exec.failoverErrors } : {}),
+        ...(ctx?.processSource ? { processSource: ctx.processSource } : {}),
+      },
+    });
+
+    return {
+      text: (exec.result.text ?? "").trim(),
+      words,
+    };
+  } catch (error) {
+    const classified = classifyProviderLogError(error);
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "audio_tool",
+      operation: "scribe_stt",
+      feature: ctx?.feature ?? "auto_caption",
+      modelCode: "audio-scribe",
+      providerModelId: modelId,
+      endpoint,
+      status: classified.status,
+      httpStatus: classified.httpStatus,
+      startedAt,
+      providerKeyId: classified.telemetry?.keyId ?? null,
+      keyLabelSnapshot: classified.telemetry?.keyLabel ?? null,
+      keyPrefixSnapshot: classified.telemetry?.keyPrefix ?? null,
+      failoverAttempts: classified.telemetry?.failoverAttempts ?? 0,
+      jobId: ctx?.jobId ?? null,
+      ownerUserId: ctx?.ownerUserId ?? null,
+      estimatedCostMicroUsd: ctx?.estimatedCostMicroUsd ?? null,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
+      errorMessage: classified.errorMessage,
+      metadata: {
+        region,
+        ...(classified.telemetry?.failoverErrors?.length
+          ? { failoverErrors: classified.telemetry.failoverErrors }
+          : {}),
+        ...(ctx?.processSource ? { processSource: ctx.processSource } : {}),
+      },
+    });
+    throw error;
+  }
 }
 
 export async function createElevenLabsVoiceFromPreview(
   db: Database,
-  input: { name: string; description: string; generatedVoiceId: string },
+  input: {
+    name: string;
+    description: string;
+    generatedVoiceId: string;
+    logContext?: AiProviderCallContext;
+  },
 ): Promise<{ voiceId: string }> {
-  const config = await getEffectiveProviderConfig(db, "elevenlabs");
-  if (!config.enabled) {
-    throw new ProviderApiError({
-      provider: "elevenlabs",
-      message: "ElevenLabs provider is disabled.",
-      status: 503,
-      code: "PROVIDER_DISABLED",
-      category: "MODEL_PERMISSION",
-      shouldFailover: false,
-    });
-  }
-  const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
-  const voiceName = input.name.trim().slice(0, 100) || "Kisalora Character Voice";
-  const rawDesc = input.description.trim();
-  const voiceDescription = rawDesc.length >= 20
-    ? rawDesc.slice(0, 1000)
-    : `${rawDesc || voiceName} — custom cinematic character voice created in Kisalora Studio.`.slice(0, 1000);
+  const startedAt = new Date();
+  const endpoint = "elevenlabs/text-to-voice";
+  const ctx = input.logContext;
+  let region = "global";
 
-  const { result } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
-    const res = await fetch(`${baseUrl}/v1/text-to-voice`, {
-      method: "POST",
-      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        voice_name: voiceName,
-        voice_description: voiceDescription,
-        generated_voice_id: input.generatedVoiceId.trim(),
-      }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Create Voice From Preview");
-    const json = (await res.json()) as { voice_id?: string };
-    if (!json.voice_id?.trim()) {
+  try {
+    const config = await getEffectiveProviderConfig(db, "elevenlabs");
+    region = config.endpointConfig.dataResidency ?? config.region;
+    if (!config.enabled) {
       throw new ProviderApiError({
         provider: "elevenlabs",
-        message: "Missing voice_id from ElevenLabs create-voice-from-preview.",
-        status: 502,
-        code: "ELEVENLABS_INVALID_RESPONSE",
-        category: "PROVIDER_OUTAGE",
+        message: "ElevenLabs provider is disabled.",
+        status: 503,
+        code: "PROVIDER_DISABLED",
+        category: "MODEL_PERMISSION",
         shouldFailover: false,
       });
     }
-    return json.voice_id.trim();
-  });
-  return { voiceId: result };
+    const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
+    const voiceName = input.name.trim().slice(0, 100) || "Kisalora Character Voice";
+    const rawDesc = input.description.trim();
+    const voiceDescription = rawDesc.length >= 20
+      ? rawDesc.slice(0, 1000)
+      : `${rawDesc || voiceName} — custom cinematic character voice created in Kisalora Studio.`.slice(0, 1000);
+
+    const exec = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+      const res = await fetch(`${baseUrl}/v1/text-to-voice`, {
+        method: "POST",
+        headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          voice_name: voiceName,
+          voice_description: voiceDescription,
+          generated_voice_id: input.generatedVoiceId.trim(),
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Create Voice From Preview");
+      const json = (await res.json()) as { voice_id?: string };
+      if (!json.voice_id?.trim()) {
+        throw new ProviderApiError({
+          provider: "elevenlabs",
+          message: "Missing voice_id from ElevenLabs create-voice-from-preview.",
+          status: 502,
+          code: "ELEVENLABS_INVALID_RESPONSE",
+          category: "PROVIDER_OUTAGE",
+          shouldFailover: false,
+        });
+      }
+      return json.voice_id.trim();
+    });
+
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "audio_tool",
+      operation: "voice_create",
+      feature: ctx?.feature ?? "voice_promote",
+      modelCode: "audio-voice-design",
+      providerModelId: "eleven_ttv_v4",
+      endpoint,
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt,
+      providerKeyId: exec.keyId,
+      keyLabelSnapshot: exec.keyLabel ?? null,
+      keyPrefixSnapshot: exec.keyPrefix ?? null,
+      failoverAttempts: exec.failoverAttempts ?? 0,
+      ownerUserId: ctx?.ownerUserId ?? null,
+      providerRequestId: exec.result,
+      metadata: {
+        region,
+        authSource: "db_pool",
+        outputKind: "voice",
+        processSource: ctx?.processSource ?? "web",
+        ...(exec.failoverErrors?.length ? { failoverErrors: exec.failoverErrors } : {}),
+      },
+    });
+    return { voiceId: exec.result };
+  } catch (error) {
+    const classified = classifyProviderLogError(error);
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "audio_tool",
+      operation: "voice_create",
+      feature: ctx?.feature ?? "voice_promote",
+      modelCode: "audio-voice-design",
+      providerModelId: "eleven_ttv_v4",
+      endpoint,
+      status: classified.status,
+      httpStatus: classified.httpStatus,
+      startedAt,
+      providerKeyId: classified.telemetry?.keyId ?? null,
+      keyLabelSnapshot: classified.telemetry?.keyLabel ?? null,
+      keyPrefixSnapshot: classified.telemetry?.keyPrefix ?? null,
+      failoverAttempts: classified.telemetry?.failoverAttempts ?? 0,
+      ownerUserId: ctx?.ownerUserId ?? null,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
+      errorMessage: classified.errorMessage,
+      metadata: {
+        region,
+        processSource: ctx?.processSource ?? "web",
+        ...(classified.telemetry?.failoverErrors?.length
+          ? { failoverErrors: classified.telemetry.failoverErrors }
+          : {}),
+      },
+    });
+    throw error;
+  }
 }
 
 export async function testElevenLabsConnection(db: Database): Promise<{

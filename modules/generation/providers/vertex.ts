@@ -23,6 +23,7 @@ import type {
   MediaProviderAdapter,
 } from "./types";
 import { executeWithVertexAuth, invalidateVertexTokenCache } from "./vertex-auth";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const vertexGenerateContentResponseSchema = z.object({
   candidates: z
@@ -193,7 +194,7 @@ export async function completeVertexLlm(
       };
     });
 
-  const { result } = await executeWithVertexAuth(db, async (ctx) => {
+  const exec = await executeWithVertexAuth(db, async (ctx) => {
     const location = resolveVertexLocationForModel(modelId, ctx.location);
     const baseUrl = buildVertexApiBaseUrl(location);
     const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
@@ -239,6 +240,8 @@ export async function completeVertexLlm(
 
     return {
       text,
+      location,
+      httpStatus: response.status,
       usage: {
         inputTokens: parsed.usageMetadata?.promptTokenCount,
         outputTokens: parsed.usageMetadata?.candidatesTokenCount,
@@ -247,12 +250,24 @@ export async function completeVertexLlm(
     };
   });
 
-  return {
-    text: result.text,
+  const response: LlmResponse = {
+    text: exec.result.text,
     provider: "vertex",
     model: modelId,
-    usage: result.usage,
+    usage: exec.result.usage,
   };
+  attachExecutionTelemetry(response, {
+    keyId: exec.keyId,
+    keyLabel: exec.keyLabel,
+    keyPrefix: exec.keyPrefix,
+    failoverAttempts: exec.failoverAttempts,
+    failoverErrors: exec.failoverErrors,
+    authSource: exec.authSource,
+    region: exec.result.location ?? exec.region,
+    httpStatus: exec.result.httpStatus,
+    providerModelId: modelId,
+  });
+  return response;
 }
 
 function normalizeImageSizeForVertex(raw?: string): "1K" | "2K" | "4K" {
@@ -292,7 +307,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
 
     // 1. Nano Banana Image Generation & Localized Mask Editing (sync inline base64)
     if (operation === "vertex_image") {
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
         const isSheet = Boolean(input.parameters.sheetLayout || input.parameters.locationMultiAngle);
         const maxRefs = capabilities.maxReferences ?? 14;
@@ -382,8 +397,19 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
-        bytesWritten: result.bytesWritten,
+        keyId: exec.keyId,
+        bytesWritten: exec.result.bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: resolveVertexLocationForModel(modelId, exec.region ?? "global"),
+          httpStatus: 200,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -393,7 +419,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
         capabilities,
         input.parameters.durationSeconds,
       );
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
         const roleLabels: string[] = [];
         const omniRefs = input.references.slice(0, capabilities.maxReferences ?? 3);
@@ -468,8 +494,19 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
-        bytesWritten: result.bytesWritten,
+        keyId: exec.keyId,
+        bytesWritten: exec.result.bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: resolveVertexLocationForModel(modelId, exec.region ?? "global"),
+          httpStatus: 200,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -497,7 +534,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
         });
       }
 
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const instance: Record<string, unknown> = {
           prompt: input.parameters.prompt ?? "",
         };
@@ -579,9 +616,21 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation: "vertex_veo",
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: exec.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -683,9 +732,9 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
 
       if (poll.done) {
         if (poll.kind === "direct_file") {
-          return { kind: "direct_file", bytesWritten: poll.bytesWritten };
+          return { kind: "direct_file", bytesWritten: poll.bytesWritten, pollCount: polls };
         }
-        return { kind: "url", url: poll.url, authBearerToken: poll.authBearerToken };
+        return { kind: "url", url: poll.url, authBearerToken: poll.authBearerToken, pollCount: polls };
       }
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));

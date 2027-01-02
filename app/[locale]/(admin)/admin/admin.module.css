@@ -1691,6 +1691,106 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   font-size: 0.78rem;
 }
 
+/* AI Provider Usage Logs */
+.aiLogProviderCell {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.aiLogProviderRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  color: var(--studio-text);
+  white-space: nowrap;
+}
+
+.aiLogMetaStack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  font-size: 0.76rem;
+  color: var(--studio-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aiLogLatencyWarn {
+  color: var(--studio-accent);
+  font-weight: 600;
+}
+
+.aiLogLatencySlow {
+  color: var(--studio-danger);
+  font-weight: 600;
+}
+
+.aiLogDetailDialog {
+  width: min(46rem, calc(100vw - 2rem));
+}
+
+.aiLogDetailBody {
+  display: grid;
+  gap: 1rem;
+}
+
+.aiLogDetailHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
+}
+
+.aiLogDetailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem 1.25rem;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
+}
+
+.aiLogDetailItem {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.aiLogDetailItem dt {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--studio-muted);
+}
+
+.aiLogDetailItem dd {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--studio-text);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiLogDetailSection {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.aiLogDetailMetaBox {
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
+}
+
 @media (max-width: 960px) {
   .aiProviderTabs {
     grid-template-columns: minmax(0, 1fr);
@@ -1704,7 +1804,8 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   .aiCardHeader {
     flex-wrap: wrap;
   }
-  .budgetGrid {
+  .budgetGrid,
+  .aiLogDetailGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

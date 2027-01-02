@@ -1098,7 +1098,7 @@
     "analyticsDescription": "Pendapatan, sumber akuisisi onboarding, performa voucher, top-up, dan ekonomi AI (Asia/Jakarta UTC+7).",
     "navAiProviders": "Provider AI",
     "aiProvidersTitle": "Provider AI & Kredensial",
-    "aiProvidersDescription": "Kelola pengaturan ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, dan NexaBot, kredensial terenkripsi, tes koneksi, dan batas anggaran per provider.",
+    "aiProvidersDescription": "Kelola pengaturan ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, dan NexaBot, kredensial terenkripsi, tes koneksi, batas anggaran, serta log penggunaan provider.",
     "navCreditResets": "Reset Kredit",
     "creditResetsTitle": "Jadwal Reset Bonus Kredit",
     "creditResetsDescription": "Jadwalkan pemulihan bonus kredit per paket dalam waktu Asia/Jakarta (UTC+7) tanpa mengurangi kredit Top-Up.",

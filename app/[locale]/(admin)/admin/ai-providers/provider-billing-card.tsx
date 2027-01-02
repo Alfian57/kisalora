@@ -59,9 +59,11 @@ function BudgetMeter({
 export function ProviderBillingCard({
   snapshot,
   isId,
+  onViewLogs,
 }: {
   snapshot: AdminProviderSnapshot;
   isId: boolean;
+  onViewLogs?: () => void;
 }) {
   const { provider, config, spend, keys, models } = snapshot;
   const activeKey = keys.find((k) => k.isActivePointer) ?? keys.find((k) => k.enabled) ?? null;
@@ -92,6 +94,16 @@ export function ProviderBillingCard({
           <AdminStatus tone="neutral">
             {models.enabled} / {models.total} {isId ? "model aktif" : "models enabled"}
           </AdminStatus>
+          {onViewLogs && (
+            <button
+              type="button"
+              className={`${workspace.secondary} ${styles.aiActionBtn}`}
+              onClick={onViewLogs}
+            >
+              <Icon name="clock" size={14} />
+              {isId ? "Lihat Log" : "View Logs"}
+            </button>
+          )}
         </div>
       </header>
 

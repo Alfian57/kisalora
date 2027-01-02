@@ -25,6 +25,7 @@ import { getRefundInsightsReport, listAdminRefundRequests } from "@/modules/bill
 import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { getAdminAnalytics, type AnalyticsRange } from "@/modules/admin/analytics";
 import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
+import { aiProviderLogFilterSchema, listAiProviderLogsPage } from "@/modules/admin/ai-provider-logs";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listPendingTemplateLibraryModerationPage } from "@/modules/template-library/service";
@@ -149,10 +150,30 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "ai-providers": {
-      const initialOverview = await getAdminAiProvidersOverview(getDatabase());
+      const search = await searchParams;
+      const db = getDatabase();
+      const isLogsTab = singleParam(search.tab) === "logs";
+      const parsedLogFilters = aiProviderLogFilterSchema.safeParse({
+        provider: isLogsTab ? singleParam(search.provider) || undefined : undefined,
+        providerMode: isLogsTab ? singleParam(search.mode) || undefined : undefined,
+        category: isLogsTab ? singleParam(search.category) || undefined : undefined,
+        status: isLogsTab ? singleParam(search.status) || undefined : undefined,
+        range: isLogsTab ? singleParam(search.range) || "7d" : "7d",
+        q: isLogsTab ? singleParam(search.q) || undefined : undefined,
+        page: isLogsTab ? parsePageParam(search.page, 1) : 1,
+        limit: 25,
+      });
+      const logFilters = parsedLogFilters.success
+        ? parsedLogFilters.data
+        : aiProviderLogFilterSchema.parse({ page: 1, limit: 25 });
+      const [initialOverview, initialLogsPage] = await Promise.all([
+        getAdminAiProvidersOverview(db),
+        listAiProviderLogsPage(db, logFilters),
+      ]);
       return (
         <AiProvidersConsole
           initialOverview={initialOverview}
+          initialLogsPage={initialLogsPage}
           locale={locale}
           title={admin.aiProvidersTitle}
           description={admin.aiProvidersDescription}

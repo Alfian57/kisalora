@@ -1098,7 +1098,7 @@
     "analyticsDescription": "Revenue, onboarding acquisition sources, voucher impact, top-ups, and AI unit economics (Asia/Jakarta UTC+7).",
     "navAiProviders": "AI Providers",
     "aiProvidersTitle": "AI Providers & Credentials",
-    "aiProvidersDescription": "Manage ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, and NexaBot settings, encrypted credentials, connection tests, and per-provider budgets.",
+    "aiProvidersDescription": "Manage ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, and NexaBot settings, encrypted credentials, connection tests, per-provider budgets, and usage logs.",
     "navCreditResets": "Credit Resets",
     "creditResetsTitle": "Scheduled Bonus Credit Resets",
     "creditResetsDescription": "Schedule one-time or recurring bonus credit replenishments per plan in Asia/Jakarta (UTC+7) without touching Top-Up credits.",

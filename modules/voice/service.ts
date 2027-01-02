@@ -25,6 +25,7 @@ import {
   createElevenLabsVoiceFromPreview,
   isKnownElevenLabsVoice,
 } from "@/modules/generation/providers/elevenlabs";
+import { recordAiProviderLog } from "@/modules/generation/providers/usage-logger";
 import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
@@ -282,9 +283,38 @@ export async function bindDesignedVoiceToCharacter(
     const description = input.vibeNotes?.trim() || `${ch.name} original fictional character voice from Kisalora Studio.`;
     await moderateContent({ live: true, stage: "input", texts: [ch.name, description] });
     const promoted = await createElevenLabsVoiceFromPreview(db, {
-      name: `${ch.name} (Kisalora)`.slice(0, 100), description, generatedVoiceId: rawVoiceId,
+      name: `${ch.name} (Kisalora)`.slice(0, 100),
+      description,
+      generatedVoiceId: rawVoiceId,
+      logContext: {
+        feature: "voice_promote",
+        ownerUserId: ownerId,
+        processSource: "web",
+      },
     });
     resolvedProviderVoiceId = promoted.voiceId;
+  } else if (!live && !curated) {
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "mock",
+      category: "audio_tool",
+      operation: "voice_create",
+      feature: "voice_promote",
+      modelCode: "audio-voice-design",
+      providerModelId: "eleven_ttv_v4",
+      endpoint: "elevenlabs/text-to-voice",
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt: new Date(),
+      ownerUserId: ownerId,
+      estimatedCostMicroUsd: 0,
+      actualCostMicroUsd: 0,
+      metadata: {
+        authSource: "mock",
+        outputKind: "voice",
+        processSource: "web",
+      },
+    });
   }
 
   const now = new Date();

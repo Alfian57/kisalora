@@ -50,7 +50,8 @@ import { resolveElevenLabsOperation } from "./providers/elevenlabs";
 import { getFreshProviderEnabled } from "./providers/config-store";
 import { ProviderApiError } from "./providers/key-pool";
 import { getMediaProviderAdapter, isActiveAiProvider } from "./providers/registry";
-import type { ExtractedStemFile } from "./providers/types";
+import type { ExtractedStemFile, ProviderExecutionTelemetry } from "./providers/types";
+import { classifyProviderLogError, recordAiProviderLog } from "./providers/usage-logger";
 import { releaseGeneration } from "./service";
 import { moderateContent, ModerationError, CONTENT_POLICY_VERSION } from "./moderation";
 import { assertRestrictedMediaInputs, assertPermittedVoiceIds, mediaHasSyntheticProvenance, LIVE_SYNTHETIC_POLICY, MOCK_SYNTHETIC_POLICY } from "./content-policy";
@@ -326,6 +327,34 @@ async function readGenerationInput(
   };
 }
 
+type LiveProviderMediaResult =
+  | {
+      kind: "url";
+      url: string;
+      authBearerToken?: string;
+      additionalStems?: ExtractedStemFile[];
+      providerRequestId: string | null;
+      providerKeyId: string | null;
+      telemetry?: ProviderExecutionTelemetry;
+      asyncMode: boolean;
+      submitLatencyMs: number | null;
+      pollDurationMs: number | null;
+      pollCount: number | null;
+    }
+  | {
+      kind: "direct_file";
+      bytes: number;
+      sha256: string;
+      additionalStems?: ExtractedStemFile[];
+      providerRequestId: string | null;
+      providerKeyId: string | null;
+      telemetry?: ProviderExecutionTelemetry;
+      asyncMode: boolean;
+      submitLatencyMs: number | null;
+      pollDurationMs: number | null;
+      pollCount: number | null;
+    };
+
 async function executeLiveProviderMedia(
   db: Database,
   provider: ActiveAiProvider,
@@ -341,15 +370,14 @@ async function executeLiveProviderMedia(
     extraVideoReferences?: Array<{ path: string; mime: string }>;
     extraAudioReferences?: Array<{ path: string; mime: string }>;
   },
-): Promise<
-  | { kind: "url"; url: string; authBearerToken?: string; additionalStems?: ExtractedStemFile[] }
-  | { kind: "direct_file"; bytes: number; sha256: string; additionalStems?: ExtractedStemFile[] }
-> {
+): Promise<LiveProviderMediaResult> {
   const adapter = getMediaProviderAdapter(provider);
   const endpoint = input.endpoint;
   const operation = input.capabilities.operation ?? resolveElevenLabsOperation(input.modelCode, input.capabilities);
   let requestId = claim.providerRequestId;
   let activeKeyId = claim.providerKeyId ?? null;
+  let submitTelemetry: ProviderExecutionTelemetry | undefined;
+  let submitLatencyMs: number | null = null;
 
   const extendLease = async () => {
     await db.update(generationJobs)
@@ -388,6 +416,7 @@ async function executeLiveProviderMedia(
       throw new Error("Generation job was cancelled or already submitted before provider dispatch.");
     }
 
+    const submitStartedAt = Date.now();
     const outcome = await adapter.submitOrExecute(
       db,
       {
@@ -411,7 +440,8 @@ async function executeLiveProviderMedia(
       },
       temporaryPath,
     );
-
+    submitLatencyMs = Date.now() - submitStartedAt;
+    submitTelemetry = outcome.telemetry;
     activeKeyId = outcome.keyId;
 
     if (outcome.kind === "direct_file") {
@@ -435,6 +465,13 @@ async function executeLiveProviderMedia(
         bytes: fileStat.size,
         sha256: hash.digest("hex"),
         ...(outcome.additionalStems?.length ? { additionalStems: outcome.additionalStems } : {}),
+        providerRequestId: submitTelemetry?.providerRequestId ?? null,
+        providerKeyId: activeKeyId,
+        telemetry: submitTelemetry,
+        asyncMode: false,
+        submitLatencyMs,
+        pollDurationMs: null,
+        pollCount: null,
       };
     }
 
@@ -448,7 +485,17 @@ async function executeLiveProviderMedia(
         leaseUntil: new Date(Date.now() + leaseMs),
         updatedAt: new Date(),
       }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
-      return { kind: "url", url: outcome.url };
+      return {
+        kind: "url",
+        url: outcome.url,
+        providerRequestId: submitTelemetry?.providerRequestId ?? null,
+        providerKeyId: activeKeyId,
+        telemetry: submitTelemetry,
+        asyncMode: false,
+        submitLatencyMs,
+        pollDurationMs: null,
+        pollCount: null,
+      };
     }
 
     requestId = outcome.requestId;
@@ -468,6 +515,7 @@ async function executeLiveProviderMedia(
     throw new Error(`Provider '${provider}' does not support async polling for operation '${operation}'.`);
   }
 
+  const pollStartedAt = Date.now();
   const asyncResult = await adapter.waitForAsyncResult(db, operation, requestId, {
     modelCode: input.modelCode,
     capabilities: input.capabilities,
@@ -476,6 +524,7 @@ async function executeLiveProviderMedia(
     directOutputPath: temporaryPath,
     extendLease,
   });
+  const pollDurationMs = Date.now() - pollStartedAt;
 
   await db.update(generationJobs).set({
     providerState: "SUCCEEDED",
@@ -491,9 +540,31 @@ async function executeLiveProviderMedia(
     }
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporaryPath)) hash.update(chunk);
-    return { kind: "direct_file", bytes: fileStat.size, sha256: hash.digest("hex") };
+    return {
+      kind: "direct_file",
+      bytes: fileStat.size,
+      sha256: hash.digest("hex"),
+      providerRequestId: requestId,
+      providerKeyId: activeKeyId,
+      telemetry: submitTelemetry,
+      asyncMode: true,
+      submitLatencyMs,
+      pollDurationMs,
+      pollCount: asyncResult.pollCount ?? null,
+    };
   }
-  return { kind: "url", url: asyncResult.url, authBearerToken: asyncResult.authBearerToken };
+  return {
+    kind: "url",
+    url: asyncResult.url,
+    authBearerToken: asyncResult.authBearerToken,
+    providerRequestId: requestId,
+    providerKeyId: activeKeyId,
+    telemetry: submitTelemetry,
+    asyncMode: true,
+    submitLatencyMs,
+    pollDurationMs,
+    pollCount: asyncResult.pollCount ?? null,
+  };
 }
 
 function extension(kind: MediaKind) {
@@ -564,10 +635,16 @@ async function processStructuredTask(
     let result: Record<string, unknown>;
     if (quote.kind === "llm") {
       await markSubmitting();
-      result = await (await import("./scene-task")).executeSceneTask(db, quote);
+      result = await (await import("./scene-task")).executeSceneTask(db, quote, {
+        jobId: claim.id,
+        ownerUserId: claim.ownerUserId,
+        estimatedCostMicroUsd: claim.providerBudget ?? claim.estimatedPriceMicroUsd,
+      });
     } else {
       result = await (await import("./caption-task")).executeCaptionTask(db, quote, {
         requestId: claim.providerRequestId, endpoint: claim.providerEndpoint,
+        jobId: claim.id,
+        estimatedCostMicroUsd: claim.providerBudget ?? claim.estimatedPriceMicroUsd,
         onSubmitted: async (requestId, endpoint) => {
           const [saved] = await db.update(generationJobs).set({
             providerRequestId: requestId, providerEndpoint: endpoint,
@@ -839,107 +916,267 @@ export async function processGeneration(db: Database, id: string) {
       return { ...currentData, metadata: currentMeta };
     };
 
+    const mediaOperation = input.capabilities.operation ?? resolveElevenLabsOperation(input.modelCode, input.capabilities);
+    const mediaFeature = input.parameters.feature ?? input.kind;
+    const providerModelId = input.capabilities.providerModelId ?? null;
+    const sharedMediaMeta = {
+      attemptNumber: claim.attempts,
+      referenceCount: resolvedRefs.length + (endReference ? 1 : 0) + (audioReference ? 1 : 0) + (videoReference ? 1 : 0),
+      ...(input.parameters.resolution ?? input.capabilities.resolution
+        ? { resolution: input.parameters.resolution ?? input.capabilities.resolution }
+        : {}),
+      ...(input.parameters.aspectRatio ? { aspectRatio: input.parameters.aspectRatio } : {}),
+      ...(input.durationSeconds ?? input.parameters.durationSeconds
+        ? { durationSeconds: input.durationSeconds ?? input.parameters.durationSeconds }
+        : {}),
+      processSource: "worker" as const,
+    };
+
     if (isActiveAiProvider(input.providerMode)) {
-      const outcome = await executeLiveProviderMedia(
-        db,
-        input.providerMode,
-        claim,
-        input,
-        resolvedRefs,
-        endReference,
-        audioReference,
-        videoReference,
-        temporary,
-        { maskReference, extraVideoReferences, extraAudioReferences },
-      );
-      if (outcome.additionalStems?.length) {
-        extraStemTemps = outcome.additionalStems;
-      }
-      const rawFileData = outcome.kind === "url"
-        ? await downloadProviderMediaFile(
+      const providerStartedAt = new Date();
+      let liveOutcome: LiveProviderMediaResult | null = null;
+      let downloadLatencyMs: number | null = null;
+      try {
+        const outcome = await executeLiveProviderMedia(
+          db,
+          input.providerMode,
+          claim,
+          input,
+          resolvedRefs,
+          endReference,
+          audioReference,
+          videoReference,
+          temporary,
+          { maskReference, extraVideoReferences, extraAudioReferences },
+        );
+        liveOutcome = outcome;
+        if (outcome.additionalStems?.length) {
+          extraStemTemps = outcome.additionalStems;
+        }
+        let rawFileData: { bytes: number; sha256: string };
+        if (outcome.kind === "url") {
+          const dlStart = Date.now();
+          rawFileData = await downloadProviderMediaFile(
             input.providerMode,
             outcome.url,
             temporary,
             input.limit,
             outcome.authBearerToken,
-          )
-        : { bytes: outcome.bytes, sha256: outcome.sha256 };
-      const rawMetadata = await probeOutput(temporary, input.kind);
-      const finalized = await applyZeroDriftPostComposite(temporary, rawFileData, rawMetadata);
-      await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: finalized.metadata.mime }] });
-      await saveOutput(db, claim, input, output, temporary, finalized.bytes, finalized.sha256, finalized.metadata, extraStemTemps);
-    } else {
-      const mockRegistry = getModelRegistryEntry(input.modelCode);
-      if (mockRegistry) {
-        const providerEnabled = await getFreshProviderEnabled(db, mockRegistry.provider);
-        if (!providerEnabled) {
-          throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
-        }
-      }
-      let metadata: OutputMetadata;
-      if (input.kind === "image") {
-        const bytes = await renderMockImage(input.prompt, primaryRefPath, input.parameters.sheetLayout);
-        await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });
-        metadata = await probeOutput(temporary, "image");
-      } else if (input.kind === "video") {
-        if (input.capabilities.requiresVideoInput && input.capabilities.requiresAudioInput) {
-          if (!videoReference || !audioReference) {
-            throw new Error("Both source video and source audio references are required for mock lip sync.");
-          }
-          await renderMockLipSyncVideo(videoReference.path, audioReference.path, temporary);
-        } else {
-          if (!primaryRefPath && input.capabilities.minReferences && input.capabilities.minReferences > 0) {
-            throw new Error("Approved reference image is required for mock video generation.");
-          }
-          const model = generationModels[input.modelCode];
-          if (!model || model.kind !== "video") throw new Error("Generation model does not support video output.");
-          const videoDuration = resolveEffectiveDurationSeconds(
-            input.capabilities,
-            input.durationSeconds ?? input.parameters.durationSeconds,
           );
-          let refForMock = primaryRefPath;
-          let syntheticRefPath: string | null = null;
-          if (!refForMock) {
-            syntheticRefPath = `${temporary}.ref.png`;
-            await writeFile(syntheticRefPath, await renderMockImage(input.prompt));
-            refForMock = syntheticRefPath;
-          }
-          try {
-            await renderMockVideo(
-              refForMock,
-              videoDuration,
-              temporary,
-              input.parameters.generateAudio === true,
-              input.capabilities.supportsDrivingAudio ? audioReference?.path : undefined,
-            );
-          } finally {
-            if (syntheticRefPath) await rm(syntheticRefPath, { force: true }).catch(() => undefined);
-          }
+          downloadLatencyMs = Date.now() - dlStart;
+        } else {
+          rawFileData = { bytes: outcome.bytes, sha256: outcome.sha256 };
         }
-        metadata = await probeOutput(temporary, "video");
-      } else {
-        const op = resolveElevenLabsOperation(input.modelCode, input.capabilities);
-        const mockDur = input.durationSeconds ?? input.parameters.durationSeconds ?? (op === "music" ? 8 : 3);
-        await renderMockAdvancedAudio(op, mockDur, temporary);
-        metadata = await probeOutput(temporary, "audio");
-        if (op === "voice_design") {
-          const mockVoiceId = `mockvoice${claim.id.replace(/-/g, "").slice(0, 16)}`;
-          await db
-            .update(generationJobs)
-            .set({ result: { generatedVoiceId: mockVoiceId, previewCount: 1 }, updatedAt: new Date() })
-            .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
-        }
+        const rawMetadata = await probeOutput(temporary, input.kind);
+        await recordAiProviderLog(db, {
+          provider: input.providerMode,
+          providerMode: "live",
+          category: "media",
+          operation: mediaOperation,
+          feature: mediaFeature,
+          modelCode: input.modelCode,
+          providerModelId: outcome.telemetry?.providerModelId ?? providerModelId,
+          endpoint: input.endpoint,
+          status: "SUCCESS",
+          httpStatus: outcome.telemetry?.httpStatus ?? 200,
+          startedAt: providerStartedAt,
+          providerKeyId: outcome.providerKeyId ?? outcome.telemetry?.keyId ?? null,
+          keyLabelSnapshot: outcome.telemetry?.keyLabel ?? null,
+          keyPrefixSnapshot: outcome.telemetry?.keyPrefix ?? null,
+          failoverAttempts: outcome.telemetry?.failoverAttempts ?? 0,
+          jobId: claim.id,
+          ownerUserId: claim.ownerUserId,
+          providerRequestId: outcome.providerRequestId ?? outcome.telemetry?.providerRequestId ?? null,
+          estimatedCostMicroUsd: claim.estimatedPriceMicroUsd ?? input.estimatedCostMicroUsd,
+          actualCostMicroUsd: claim.providerBudget ?? claim.estimatedPriceMicroUsd ?? input.estimatedCostMicroUsd,
+          metadata: {
+            ...sharedMediaMeta,
+            asyncMode: outcome.asyncMode,
+            ...(outcome.submitLatencyMs !== null ? { submitLatencyMs: outcome.submitLatencyMs } : {}),
+            ...(outcome.pollDurationMs !== null ? { pollDurationMs: outcome.pollDurationMs } : {}),
+            ...(outcome.pollCount !== null ? { pollCount: outcome.pollCount } : {}),
+            ...(downloadLatencyMs !== null ? { downloadLatencyMs } : {}),
+            outputBytes: rawFileData.bytes,
+            outputMime: rawMetadata.mime,
+            outputKind: outcome.kind,
+            ...(outcome.telemetry?.region ? { region: outcome.telemetry.region } : {}),
+            ...(outcome.telemetry?.authSource ? { authSource: outcome.telemetry.authSource } : {}),
+            ...(outcome.telemetry?.failoverErrors?.length
+              ? { failoverErrors: outcome.telemetry.failoverErrors }
+              : {}),
+          },
+        });
+        const finalized = await applyZeroDriftPostComposite(temporary, rawFileData, rawMetadata);
+        await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: finalized.metadata.mime }] });
+        await saveOutput(db, claim, input, output, temporary, finalized.bytes, finalized.sha256, finalized.metadata, extraStemTemps);
+      } catch (providerErr) {
+        const classified = classifyProviderLogError(providerErr);
+        await recordAiProviderLog(db, {
+          provider: input.providerMode,
+          providerMode: "live",
+          category: "media",
+          operation: mediaOperation,
+          feature: mediaFeature,
+          modelCode: input.modelCode,
+          providerModelId,
+          endpoint: input.endpoint,
+          status: classified.status,
+          httpStatus: classified.httpStatus,
+          startedAt: providerStartedAt,
+          providerKeyId: liveOutcome?.providerKeyId ?? classified.telemetry?.keyId ?? claim.providerKeyId ?? null,
+          keyLabelSnapshot: liveOutcome?.telemetry?.keyLabel ?? classified.telemetry?.keyLabel ?? null,
+          keyPrefixSnapshot: liveOutcome?.telemetry?.keyPrefix ?? classified.telemetry?.keyPrefix ?? null,
+          failoverAttempts: liveOutcome?.telemetry?.failoverAttempts ?? classified.telemetry?.failoverAttempts ?? 0,
+          jobId: claim.id,
+          ownerUserId: claim.ownerUserId,
+          providerRequestId: liveOutcome?.providerRequestId ?? claim.providerRequestId ?? null,
+          estimatedCostMicroUsd: claim.estimatedPriceMicroUsd ?? input.estimatedCostMicroUsd,
+          errorCode: classified.errorCode,
+          errorCategory: classified.errorCategory,
+          errorMessage: classified.errorMessage,
+          metadata: {
+            ...sharedMediaMeta,
+            ...(liveOutcome ? { asyncMode: liveOutcome.asyncMode } : {}),
+            ...(liveOutcome?.submitLatencyMs != null ? { submitLatencyMs: liveOutcome.submitLatencyMs } : {}),
+            ...(liveOutcome?.pollDurationMs != null ? { pollDurationMs: liveOutcome.pollDurationMs } : {}),
+            ...(liveOutcome?.pollCount != null ? { pollCount: liveOutcome.pollCount } : {}),
+            ...(downloadLatencyMs !== null ? { downloadLatencyMs } : {}),
+            ...(classified.telemetry?.region ? { region: classified.telemetry.region } : {}),
+            ...(classified.telemetry?.authSource ? { authSource: classified.telemetry.authSource } : {}),
+            ...(classified.telemetry?.failoverErrors?.length
+              ? { failoverErrors: classified.telemetry.failoverErrors }
+              : {}),
+          },
+        });
+        throw providerErr;
       }
-      const file = await stat(/* turbopackIgnore: true */ temporary);
-      if (!file.size || file.size > input.limit) throw new Error("Generated media exceeds the storage reservation.");
-      const hash = createHash("sha256");
-      for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporary)) hash.update(chunk);
-      const finalizedMock = await applyZeroDriftPostComposite(
-        temporary,
-        { bytes: file.size, sha256: hash.digest("hex") },
-        metadata,
-      );
-      await saveOutput(db, claim, input, output, temporary, finalizedMock.bytes, finalizedMock.sha256, finalizedMock.metadata);
+    } else {
+      const mockStartedAt = new Date();
+      const mockRegistry = getModelRegistryEntry(input.modelCode);
+      const mockProvider = mockRegistry?.provider ?? "mock";
+      try {
+        if (mockRegistry) {
+          const providerEnabled = await getFreshProviderEnabled(db, mockRegistry.provider);
+          if (!providerEnabled) {
+            throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+          }
+        }
+        let metadata: OutputMetadata;
+        if (input.kind === "image") {
+          const bytes = await renderMockImage(input.prompt, primaryRefPath, input.parameters.sheetLayout);
+          await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });
+          metadata = await probeOutput(temporary, "image");
+        } else if (input.kind === "video") {
+          if (input.capabilities.requiresVideoInput && input.capabilities.requiresAudioInput) {
+            if (!videoReference || !audioReference) {
+              throw new Error("Both source video and source audio references are required for mock lip sync.");
+            }
+            await renderMockLipSyncVideo(videoReference.path, audioReference.path, temporary);
+          } else {
+            if (!primaryRefPath && input.capabilities.minReferences && input.capabilities.minReferences > 0) {
+              throw new Error("Approved reference image is required for mock video generation.");
+            }
+            const model = generationModels[input.modelCode];
+            if (!model || model.kind !== "video") throw new Error("Generation model does not support video output.");
+            const videoDuration = resolveEffectiveDurationSeconds(
+              input.capabilities,
+              input.durationSeconds ?? input.parameters.durationSeconds,
+            );
+            let refForMock = primaryRefPath;
+            let syntheticRefPath: string | null = null;
+            if (!refForMock) {
+              syntheticRefPath = `${temporary}.ref.png`;
+              await writeFile(syntheticRefPath, await renderMockImage(input.prompt));
+              refForMock = syntheticRefPath;
+            }
+            try {
+              await renderMockVideo(
+                refForMock,
+                videoDuration,
+                temporary,
+                input.parameters.generateAudio === true,
+                input.capabilities.supportsDrivingAudio ? audioReference?.path : undefined,
+              );
+            } finally {
+              if (syntheticRefPath) await rm(syntheticRefPath, { force: true }).catch(() => undefined);
+            }
+          }
+          metadata = await probeOutput(temporary, "video");
+        } else {
+          const op = resolveElevenLabsOperation(input.modelCode, input.capabilities);
+          const mockDur = input.durationSeconds ?? input.parameters.durationSeconds ?? (op === "music" ? 8 : 3);
+          await renderMockAdvancedAudio(op, mockDur, temporary);
+          metadata = await probeOutput(temporary, "audio");
+          if (op === "voice_design") {
+            const mockVoiceId = `mockvoice${claim.id.replace(/-/g, "").slice(0, 16)}`;
+            await db
+              .update(generationJobs)
+              .set({ result: { generatedVoiceId: mockVoiceId, previewCount: 1 }, updatedAt: new Date() })
+              .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+          }
+        }
+        const file = await stat(/* turbopackIgnore: true */ temporary);
+        if (!file.size || file.size > input.limit) throw new Error("Generated media exceeds the storage reservation.");
+        const hash = createHash("sha256");
+        for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporary)) hash.update(chunk);
+        await recordAiProviderLog(db, {
+          provider: mockProvider,
+          providerMode: "mock",
+          category: "media",
+          operation: mediaOperation,
+          feature: mediaFeature,
+          modelCode: input.modelCode,
+          providerModelId,
+          endpoint: input.endpoint,
+          status: "SUCCESS",
+          httpStatus: 200,
+          startedAt: mockStartedAt,
+          jobId: claim.id,
+          ownerUserId: claim.ownerUserId,
+          estimatedCostMicroUsd: 0,
+          actualCostMicroUsd: 0,
+          metadata: {
+            ...sharedMediaMeta,
+            authSource: "mock",
+            asyncMode: false,
+            outputBytes: file.size,
+            outputMime: metadata.mime,
+            outputKind: "direct_file",
+          },
+        });
+        const finalizedMock = await applyZeroDriftPostComposite(
+          temporary,
+          { bytes: file.size, sha256: hash.digest("hex") },
+          metadata,
+        );
+        await saveOutput(db, claim, input, output, temporary, finalizedMock.bytes, finalizedMock.sha256, finalizedMock.metadata);
+      } catch (mockErr) {
+        const classified = classifyProviderLogError(mockErr);
+        await recordAiProviderLog(db, {
+          provider: mockProvider,
+          providerMode: "mock",
+          category: "media",
+          operation: mediaOperation,
+          feature: mediaFeature,
+          modelCode: input.modelCode,
+          providerModelId,
+          endpoint: input.endpoint,
+          status: classified.status,
+          httpStatus: classified.httpStatus,
+          startedAt: mockStartedAt,
+          jobId: claim.id,
+          ownerUserId: claim.ownerUserId,
+          estimatedCostMicroUsd: 0,
+          errorCode: classified.errorCode,
+          errorCategory: classified.errorCategory,
+          errorMessage: classified.errorMessage,
+          metadata: {
+            ...sharedMediaMeta,
+            authSource: "mock",
+          },
+        });
+        throw mockErr;
+      }
     }
   } catch (error) {
     console.error("[generation] Job processing error.", { jobId: id, ...safeWorkerError(error) });

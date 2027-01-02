@@ -40,6 +40,7 @@ import type {
   MediaGenerationInput,
   MediaProviderAdapter,
 } from "./types";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const execFile = promisify(execFileCallback);
 
@@ -500,7 +501,7 @@ export async function completeNexabotLlm(
   const baseUrl = buildNexabotApiBaseUrl();
   const body = buildNexabotChatBody(request);
 
-  const { result } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+  const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
     const response = await fetch(`${baseUrl}/api/v1/chat`, {
       method: "POST",
       signal: AbortSignal.timeout(90_000),
@@ -539,14 +540,26 @@ export async function completeNexabotLlm(
       });
     }
 
-    return { text, model: parsed.model || "nexa-llm" };
+    return { text, model: parsed.model || "nexa-llm", httpStatus: response.status };
   });
 
-  return {
-    text: result.text,
+  const response: LlmResponse = {
+    text: exec.result.text,
     provider: "nexabot",
-    model: result.model,
+    model: exec.result.model,
   };
+  attachExecutionTelemetry(response, {
+    keyId: exec.keyId,
+    keyLabel: exec.keyLabel,
+    keyPrefix: exec.keyPrefix,
+    failoverAttempts: exec.failoverAttempts,
+    failoverErrors: exec.failoverErrors,
+    authSource: "db_pool",
+    region: config.region,
+    httpStatus: exec.result.httpStatus,
+    providerModelId: exec.result.model,
+  });
+  return response;
 }
 
 function summarizeNexabotTier(data: z.infer<typeof nexabotCreditResponseSchema>): {
@@ -678,7 +691,7 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       const serialized = JSON.stringify(bodyObj);
       assertBodyWithinNexabotLimit(serialized);
 
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const res = await fetch(`${baseUrl}/api/v1/premium`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -703,9 +716,21 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation,
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: "nexavids",
+        },
       };
     }
 
@@ -728,7 +753,7 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       const serialized = JSON.stringify(bodyObj);
       assertBodyWithinNexabotLimit(serialized);
 
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const res = await fetch(`${baseUrl}/api/v1/premium`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -753,9 +778,21 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation,
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: "nexavids",
+        },
       };
     }
 
@@ -796,7 +833,7 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       const serialized = JSON.stringify(bodyObj);
       assertBodyWithinNexabotLimit(serialized);
 
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const res = await fetch(`${baseUrl}/api/v1/api`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -821,15 +858,27 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation,
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: "omni_flash",
+        },
       };
     }
 
     if (operation === "nexabot_music") {
       const prompt = (input.parameters.prompt ?? input.parameters.text ?? "").trim().slice(0, 1500);
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const res = await fetch(`${baseUrl}/api/v1/api`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -854,16 +903,28 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation,
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: "music",
+        },
       };
     }
 
     if (operation === "nexabot_voice") {
       const text = (input.parameters.text ?? input.parameters.prompt ?? "").trim().slice(0, 5000);
       const languageCode = input.parameters.language === "id" ? "id-ID" : "en-US";
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const voiceId = await resolveNexabotVoiceId(baseUrl, apiKey, input.parameters.voiceProfileCode, input.parameters.language);
         const res = await fetch(`${baseUrl}/api/v1/voice`, {
           method: "POST",
@@ -897,19 +958,30 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
         return { url: parsed.url, apiKey };
       });
 
-      const bytesWritten = await downloadAndEnsureMp3(result.url, directOutputPath, result.apiKey);
+      const bytesWritten = await downloadAndEnsureMp3(exec.result.url, directOutputPath, exec.result.apiKey);
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
+        keyId: exec.keyId,
         bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerModelId: "eleven_v4",
+        },
       };
     }
 
     if (operation === "nexabot_sfx") {
       const text = (input.parameters.prompt ?? input.parameters.text ?? "").trim().slice(0, 500);
       const duration = Math.max(0.5, Math.min(22, input.parameters.durationSeconds ?? 5));
-      const { result, keyId } = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "nexabot", async ({ secret: apiKey }) => {
         const res = await fetch(`${baseUrl}/api/v1/sound-effect`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -940,12 +1012,23 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
         return { url: clipUrl, apiKey };
       });
 
-      const bytesWritten = await downloadAndEnsureMp3(result.url, directOutputPath, result.apiKey);
+      const bytesWritten = await downloadAndEnsureMp3(exec.result.url, directOutputPath, exec.result.apiKey);
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
+        keyId: exec.keyId,
         bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.region,
+          httpStatus: 200,
+          providerModelId: "eleven_text_to_sound_v3",
+        },
       };
     }
 
@@ -972,8 +1055,10 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
 
     const deadline = Date.now() + MAX_POLL_DURATION_MS;
     let delayMs = isPremium ? 5_000 : 4_000;
+    let polls = 0;
 
     while (Date.now() < deadline) {
+      polls += 1;
       if (options.extendLease) {
         await options.extendLease();
       }
@@ -1023,11 +1108,11 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
       if (poll.status === "done" || poll.status === "completed" || poll.status === "succeeded") {
         if (operation === "nexabot_music") {
           const bytesWritten = await downloadAndEnsureMp3(poll.mediaUrl, options.directOutputPath, poll.apiKey);
-          return { kind: "direct_file", bytesWritten };
+          return { kind: "direct_file", bytesWritten, pollCount: polls };
         }
         const { response } = await fetchMediaStream(poll.mediaUrl, { apiKey: poll.apiKey });
         const bytesWritten = await writeResponseStreamToFile(response, options.directOutputPath);
-        return { kind: "direct_file", bytesWritten };
+        return { kind: "direct_file", bytesWritten, pollCount: polls };
       }
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));

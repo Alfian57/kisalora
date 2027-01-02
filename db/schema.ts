@@ -1884,6 +1884,87 @@ export const aiProviderSpendLedger = pgTable("ai_provider_spend_ledger", {
   ),
 ]);
 
+export type AiProviderLogMode = "live" | "mock";
+export type AiProviderLogCategory = "media" | "llm" | "audio_tool" | "health_check";
+export type AiProviderLogStatus = "SUCCESS" | "ERROR" | "TIMEOUT" | "BLOCKED";
+export type AiProviderLogMetadata = {
+  region?: string;
+  authSource?: "db_pool" | "adc_env" | "mock";
+  asyncMode?: boolean;
+  submitLatencyMs?: number;
+  pollDurationMs?: number;
+  pollCount?: number;
+  downloadLatencyMs?: number;
+  outputBytes?: number;
+  outputMime?: string;
+  outputKind?: "direct_file" | "url" | "async_submitted" | "text" | "transcript" | "voice" | "health";
+  attemptNumber?: number;
+  resolution?: string;
+  aspectRatio?: string;
+  durationSeconds?: number;
+  referenceCount?: number;
+  messageCount?: number;
+  jsonMode?: boolean;
+  wordCount?: number;
+  tier?: string;
+  remainingCredits?: number;
+  baseUrl?: string;
+  failoverErrors?: string[];
+  processSource?: "web" | "worker";
+  [key: string]: string | number | boolean | string[] | null | undefined;
+};
+
+export const aiProviderLogs = pgTable("ai_provider_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull(),
+  providerMode: varchar("provider_mode", { length: 8 }).$type<AiProviderLogMode>().notNull(),
+  category: varchar("category", { length: 24 }).$type<AiProviderLogCategory>().notNull(),
+  operation: varchar("operation", { length: 48 }).notNull(),
+  feature: varchar("feature", { length: 48 }).notNull().default("general"),
+  modelCode: varchar("model_code", { length: 48 }),
+  providerModelId: varchar("provider_model_id", { length: 80 }),
+  endpoint: varchar("endpoint", { length: 160 }),
+  status: varchar("status", { length: 16 }).$type<AiProviderLogStatus>().notNull(),
+  httpStatus: integer("http_status"),
+  responseTimeMs: integer("response_time_ms").notNull(),
+  startedAt: time("started_at").notNull(),
+  completedAt: time("completed_at").notNull(),
+  providerKeyId: uuid("provider_key_id").references(() => providerApiKeys.id, { onDelete: "set null" }),
+  keyLabelSnapshot: varchar("key_label_snapshot", { length: 80 }),
+  keyPrefixSnapshot: varchar("key_prefix_snapshot", { length: 64 }),
+  failoverAttempts: integer("failover_attempts").notNull().default(0),
+  jobId: uuid("job_id").references(() => generationJobs.id, { onDelete: "set null" }),
+  ownerUserId: uuid("owner_user_id").references(() => user.id, { onDelete: "set null" }),
+  providerRequestId: varchar("provider_request_id", { length: 160 }),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  cachedTokens: integer("cached_tokens"),
+  estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }),
+  actualCostMicroUsd: bigint("actual_cost_micro_usd", { mode: "number" }),
+  errorCode: varchar("error_code", { length: 64 }),
+  errorCategory: varchar("error_category", { length: 32 }),
+  errorMessage: text("error_message"),
+  metadata: jsonb("metadata").$type<AiProviderLogMetadata>().notNull().default({}),
+  createdAt: createdAt(),
+}, (table) => [
+  index("ai_provider_logs_created_idx").on(table.createdAt, table.id),
+  index("ai_provider_logs_provider_created_idx").on(table.provider, table.createdAt),
+  index("ai_provider_logs_status_created_idx").on(table.status, table.createdAt),
+  index("ai_provider_logs_mode_created_idx").on(table.providerMode, table.createdAt),
+  index("ai_provider_logs_category_created_idx").on(table.category, table.createdAt),
+  index("ai_provider_logs_job_idx").on(table.jobId),
+  index("ai_provider_logs_key_idx").on(table.providerKeyId, table.createdAt),
+  check("ai_provider_logs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')`),
+  check("ai_provider_logs_mode_check", sql`${table.providerMode} IN ('live', 'mock')`),
+  check("ai_provider_logs_category_check", sql`${table.category} IN ('media', 'llm', 'audio_tool', 'health_check')`),
+  check("ai_provider_logs_status_check", sql`${table.status} IN ('SUCCESS', 'ERROR', 'TIMEOUT', 'BLOCKED')`),
+  check("ai_provider_logs_timing_check", sql`${table.responseTimeMs} >= 0 AND ${table.failoverAttempts} >= 0`),
+  check(
+    "ai_provider_logs_metrics_check",
+    sql`(${table.inputTokens} IS NULL OR ${table.inputTokens} >= 0) AND (${table.outputTokens} IS NULL OR ${table.outputTokens} >= 0) AND (${table.cachedTokens} IS NULL OR ${table.cachedTokens} >= 0) AND (${table.estimatedCostMicroUsd} IS NULL OR ${table.estimatedCostMicroUsd} >= 0) AND (${table.actualCostMicroUsd} IS NULL OR ${table.actualCostMicroUsd} >= 0)`,
+  ),
+]);
+
 // ── Dynamic Credit Top-Up Packs ──
 
 export const creditTopupPacks = pgTable("credit_topup_packs", {

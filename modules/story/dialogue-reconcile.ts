@@ -27,6 +27,7 @@ import {
 } from "@/modules/generation/budget";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { transcribeElevenLabsScribe } from "@/modules/generation/providers/elevenlabs";
+import { recordAiProviderLog } from "@/modules/generation/providers/usage-logger";
 import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import type { CaptionWord } from "@/modules/timeline/auto-caption";
@@ -190,6 +191,12 @@ export async function reconcileShotSpokenDialogue(
         audioPath: mp3Path,
         mime: "audio/mpeg",
         language: row.story.language || "auto",
+        logContext: {
+          feature: "dialogue_reconcile",
+          ownerUserId: row.ownerUserId,
+          estimatedCostMicroUsd: estimatedCost,
+          processSource: "web",
+        },
       });
       await commitProviderSpendById(db, spendId, { actualMicroUsd: estimatedCost });
       committed = true;
@@ -206,6 +213,7 @@ export async function reconcileShotSpokenDialogue(
       await mat.cleanup();
     }
   } else {
+    const mockStartedAt = new Date();
     // Deterministic mock transcription matching shot dialogue lines cleanly
     transcript = lines.map((l) => l.text).join(" ").trim() || "Spoken shot dialogue transcript.";
     let cursor = lines[0]?.startMs ?? 200;
@@ -214,6 +222,28 @@ export async function reconcileShotSpokenDialogue(
       const endMs = startMs + 280;
       cursor = endMs + 40;
       return { text: w, startMs, endMs };
+    });
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "mock",
+      category: "audio_tool",
+      operation: "scribe_stt",
+      feature: "dialogue_reconcile",
+      modelCode: "audio-scribe",
+      providerModelId: "scribe_v3",
+      endpoint: "elevenlabs/speech-to-text/scribe_v3",
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt: mockStartedAt,
+      ownerUserId: row.ownerUserId,
+      estimatedCostMicroUsd: 0,
+      actualCostMicroUsd: 0,
+      metadata: {
+        authSource: "mock",
+        outputKind: "transcript",
+        wordCount: words.length,
+        processSource: "web",
+      },
     });
   }
 

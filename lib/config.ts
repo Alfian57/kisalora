@@ -257,6 +257,10 @@ export function getLogLevel() {
   return logLevelSchema.parse(readEnv("LOG_LEVEL")?.toLowerCase() ?? fallback);
 }
 
+export function getAiProviderLogRetentionDays(): number {
+  return parseBoundedInt(readEnv("AI_PROVIDER_LOG_RETENTION_DAYS"), 90, 1, 3650);
+}
+
 export function getReferralHoldDays() {
   const raw = readEnv("REFERRAL_HOLD_DAYS");
   if (!raw) return 0;

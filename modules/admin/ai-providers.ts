@@ -31,6 +31,7 @@ import {
 } from "@/modules/generation/providers/key-pool";
 import { getLlmProviderMode } from "@/modules/generation/providers/llm";
 import { checkNexabotKeyCredits, testNexabotConnection } from "@/modules/generation/providers/nexabot";
+import { recordAiProviderLog } from "@/modules/generation/providers/usage-logger";
 import { detectServerAdcHint, testVertexConnection } from "@/modules/generation/providers/vertex-auth";
 
 export const adminAiProviderParamSchema = z.enum(activeAiProviders);
@@ -188,17 +189,46 @@ export async function getAdminAiProvidersOverview(
   };
 }
 
+function parseHttpStatusFromCode(status: string): number | null {
+  const match = /HTTP_(\d{3})/i.exec(status);
+  if (!match) return null;
+  const code = Number.parseInt(match[1]!, 10);
+  return Number.isInteger(code) ? code : null;
+}
+
 export async function runAdminProviderConnectionTest(
   db: Database,
   actorId: string,
   provider: ActiveAiProvider,
 ) {
+  const startedAt = new Date();
   if (provider === "elevenlabs") {
     const res = await testElevenLabsConnection(db);
     await recordProviderHealthCheck(db, actorId, "elevenlabs", {
       ok: res.ok,
       status: res.status,
       error: res.error,
+    });
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "health_check",
+      operation: "connection_test",
+      feature: "admin_health_check",
+      endpoint: "elevenlabs/v1/user/subscription",
+      status: res.ok ? "SUCCESS" : "ERROR",
+      httpStatus: res.ok ? 200 : parseHttpStatusFromCode(res.status),
+      startedAt,
+      ownerUserId: actorId,
+      errorCode: res.ok ? null : res.status,
+      errorCategory: res.ok ? null : "HEALTH_CHECK_FAILED",
+      errorMessage: res.error,
+      metadata: {
+        outputKind: "health",
+        processSource: "web",
+        ...(res.tier ? { tier: res.tier } : {}),
+        ...(typeof res.remainingCredits === "number" ? { remainingCredits: res.remainingCredits } : {}),
+      },
     });
     return { provider, ...res };
   }
@@ -210,6 +240,27 @@ export async function runAdminProviderConnectionTest(
       status: res.status,
       error: res.error,
     });
+    await recordAiProviderLog(db, {
+      provider: "vertex",
+      providerMode: "live",
+      category: "health_check",
+      operation: "connection_test",
+      feature: "admin_health_check",
+      endpoint: "vertex/v1/models",
+      status: res.ok ? "SUCCESS" : "ERROR",
+      httpStatus: res.ok ? 200 : parseHttpStatusFromCode(res.status),
+      startedAt,
+      ownerUserId: actorId,
+      errorCode: res.ok ? null : res.status,
+      errorCategory: res.ok ? null : "HEALTH_CHECK_FAILED",
+      errorMessage: res.error,
+      metadata: {
+        outputKind: "health",
+        region: res.location,
+        authSource: res.authSource,
+        processSource: "web",
+      },
+    });
     return { provider, ...res };
   }
 
@@ -220,6 +271,30 @@ export async function runAdminProviderConnectionTest(
       status: res.status,
       error: res.error,
     });
+    await recordAiProviderLog(db, {
+      provider: "nexabot",
+      providerMode: "live",
+      category: "health_check",
+      operation: "connection_test",
+      feature: "admin_health_check",
+      endpoint: "nexabot/api/v1/api/credit",
+      status: res.ok ? "SUCCESS" : "ERROR",
+      httpStatus: res.ok ? 200 : parseHttpStatusFromCode(res.status),
+      startedAt,
+      ownerUserId: actorId,
+      errorCode: res.ok ? null : res.status,
+      errorCategory: res.ok ? null : "HEALTH_CHECK_FAILED",
+      errorMessage: res.error,
+      metadata: {
+        outputKind: "health",
+        baseUrl: res.baseUrl,
+        processSource: "web",
+        ...(res.creditSummary?.tierLabel ? { tier: res.creditSummary.tierLabel } : {}),
+        ...(typeof res.creditSummary?.remainingScaled === "number"
+          ? { remainingCredits: res.creditSummary.remainingScaled }
+          : {}),
+      },
+    });
     return { provider, ok: res.ok, status: res.status, error: res.error, baseUrl: res.baseUrl };
   }
 
@@ -228,6 +303,27 @@ export async function runAdminProviderConnectionTest(
     ok: res.ok,
     status: res.status,
     error: res.error,
+  });
+  await recordAiProviderLog(db, {
+    provider: "alibaba",
+    providerMode: "live",
+    category: "health_check",
+    operation: "connection_test",
+    feature: "admin_health_check",
+    endpoint: "alibaba/compatible-mode/v1/models",
+    status: res.ok ? "SUCCESS" : "ERROR",
+    httpStatus: res.ok ? 200 : parseHttpStatusFromCode(res.status),
+    startedAt,
+    ownerUserId: actorId,
+    errorCode: res.ok ? null : res.status,
+    errorCategory: res.ok ? null : "HEALTH_CHECK_FAILED",
+    errorMessage: res.error,
+    metadata: {
+      outputKind: "health",
+      region: res.region,
+      baseUrl: res.baseUrl,
+      processSource: "web",
+    },
   });
   return { provider, ...res };
 }
@@ -238,8 +334,36 @@ export async function runAdminProviderKeyCheck(
   provider: ActiveAiProvider,
   keyId: string,
 ) {
+  const startedAt = new Date();
   if (provider === "elevenlabs") {
     const result = await checkElevenLabsKeyCredits(db, actorId, keyId);
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "live",
+      category: "health_check",
+      operation: "credit_check",
+      feature: "admin_key_check",
+      endpoint: "elevenlabs/v1/user/subscription",
+      status: result.ok ? "SUCCESS" : "ERROR",
+      httpStatus: result.ok ? 200 : parseHttpStatusFromCode(result.errorCode ?? ""),
+      startedAt,
+      providerKeyId: keyId,
+      keyLabelSnapshot: result.key.label,
+      keyPrefixSnapshot: result.key.keyPrefix,
+      ownerUserId: actorId,
+      errorCode: result.ok ? null : (result.errorCode ?? "FAILED"),
+      errorCategory: result.ok ? null : "HEALTH_CHECK_FAILED",
+      errorMessage: result.errorMessage,
+      metadata: {
+        outputKind: "health",
+        authSource: "db_pool",
+        processSource: "web",
+        ...(result.key.cachedTier ? { tier: result.key.cachedTier } : {}),
+        ...(typeof result.key.cachedRemainingCredits === "number"
+          ? { remainingCredits: result.key.cachedRemainingCredits }
+          : {}),
+      },
+    });
     return {
       ok: result.ok,
       status: result.ok ? "CONNECTED" : result.errorCode ?? "FAILED",
@@ -251,6 +375,33 @@ export async function runAdminProviderKeyCheck(
 
   if (provider === "nexabot") {
     const result = await checkNexabotKeyCredits(db, actorId, keyId);
+    await recordAiProviderLog(db, {
+      provider: "nexabot",
+      providerMode: "live",
+      category: "health_check",
+      operation: "credit_check",
+      feature: "admin_key_check",
+      endpoint: "nexabot/api/v1/api/credit",
+      status: result.ok ? "SUCCESS" : "ERROR",
+      httpStatus: result.ok ? 200 : parseHttpStatusFromCode(result.status),
+      startedAt,
+      providerKeyId: keyId,
+      keyLabelSnapshot: result.key.label,
+      keyPrefixSnapshot: result.key.keyPrefix,
+      ownerUserId: actorId,
+      errorCode: result.ok ? null : (result.errorCode ?? result.status),
+      errorCategory: result.ok ? null : "HEALTH_CHECK_FAILED",
+      errorMessage: result.errorMessage,
+      metadata: {
+        outputKind: "health",
+        authSource: "db_pool",
+        processSource: "web",
+        ...(result.key.cachedTier ? { tier: result.key.cachedTier } : {}),
+        ...(typeof result.key.cachedRemainingCredits === "number"
+          ? { remainingCredits: result.key.cachedRemainingCredits }
+          : {}),
+      },
+    });
     return {
       ok: result.ok,
       status: result.status,
@@ -306,6 +457,31 @@ export async function runAdminProviderKeyCheck(
 
   const keys = await listProviderKeys(db, provider);
   const publicKey = keys.find((k) => k.id === keyId) ?? null;
+
+  await recordAiProviderLog(db, {
+    provider,
+    providerMode: "live",
+    category: "health_check",
+    operation: "credit_check",
+    feature: "admin_key_check",
+    endpoint: provider === "vertex" ? "vertex/v1/models" : "alibaba/compatible-mode/v1/models",
+    status: checkRes.ok ? "SUCCESS" : "ERROR",
+    httpStatus: checkRes.ok ? 200 : parseHttpStatusFromCode(checkRes.status),
+    startedAt,
+    providerKeyId: keyId,
+    keyLabelSnapshot: publicKey?.label ?? null,
+    keyPrefixSnapshot: publicKey?.keyPrefix ?? null,
+    ownerUserId: actorId,
+    errorCode: checkRes.ok ? null : checkRes.status,
+    errorCategory: checkRes.ok ? null : "HEALTH_CHECK_FAILED",
+    errorMessage: sanitizedError,
+    metadata: {
+      outputKind: "health",
+      authSource: "db_pool",
+      processSource: "web",
+      ...("location" in checkRes ? { region: checkRes.location } : { region: checkRes.region }),
+    },
+  });
 
   return {
     ok: checkRes.ok,

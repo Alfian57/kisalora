@@ -399,6 +399,12 @@ export async function expandPromptWithModelSkill(input: {
         ],
         temperature: 0.4,
         maxOutputTokens: 650,
+        logContext: {
+          feature: "expand_prompt",
+          ownerUserId: input.userId ?? null,
+          estimatedCostMicroUsd: estimatedSpendMicroUsd || null,
+          processSource: "web",
+        },
       },
       () => fallbackExpanded,
     );

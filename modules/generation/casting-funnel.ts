@@ -555,6 +555,12 @@ export async function translateStoryboardSketchToShots(
         jsonMode: true,
         maxOutputTokens: 900,
         temperature: 0.2,
+        logContext: {
+          feature: "sketch_to_shots",
+          ownerUserId: story.ownerUserId,
+          estimatedCostMicroUsd: estimatedCost,
+          processSource: "web",
+        },
         messages: [
           {
             role: "user",

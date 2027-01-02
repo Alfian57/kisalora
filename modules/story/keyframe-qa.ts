@@ -465,6 +465,12 @@ export async function runShotKeyframeQa(
                   responseSchema: KEYFRAME_QA_VISION_SCHEMA,
                   maxOutputTokens: 1200,
                   temperature: 0.1,
+                  logContext: {
+                    feature: "keyframe_qa",
+                    ownerUserId: row.ownerUserId,
+                    estimatedCostMicroUsd: cost,
+                    processSource: "web",
+                  },
                   messages: [{ role: "user", content: qaPrompt, images }],
                 },
                 () => "{}",
