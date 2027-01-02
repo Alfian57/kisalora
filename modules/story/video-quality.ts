@@ -330,7 +330,7 @@ export async function scanAudioTechnical(path: string): Promise<AudioTechnicalSc
   try {
     const { stdout } = await execFile(
       "ffprobe",
-      ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
+      ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
       { timeout: 10_000, maxBuffer: 32_000 },
     );
     if (!stdout.trim()) {

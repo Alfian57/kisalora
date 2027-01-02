@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { Database } from "@/db/connect";
-import { cacheGetRaw } from "@/lib/cache/cache-service";
+import { cacheDeleteRaw, cacheGetRaw } from "@/lib/cache/cache-service";
 import { getProviderMediaHostSuffixes } from "@/lib/config";
 import { readZipArchive } from "@/modules/export/zip-reader";
 import { findCuratedVoice } from "@/modules/voice/catalog";
@@ -792,7 +792,10 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
       const sleepUntil = Date.now() + delayMs;
       while (Date.now() < sleepUntil) {
         const wake = await cacheGetRaw("elevenlabs-webhook-wake", requestId).catch(() => null);
-        if (wake) break;
+        if (wake) {
+          await cacheDeleteRaw("elevenlabs-webhook-wake", requestId).catch(() => undefined);
+          break;
+        }
         const remaining = sleepUntil - Date.now();
         if (remaining <= 0) break;
         await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));

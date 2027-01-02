@@ -113,6 +113,7 @@ export async function instantiateTemplate(
       width: asset.width,
       height: asset.height,
       durationMs: asset.durationMs,
+      audioCategory: asset.audioCategory ?? null,
       readyAt: now,
       approvedAt: asset.approved ? now : null,
     }).where(eq(storedImages.id, newId));
@@ -327,6 +328,7 @@ export async function instantiateTemplate(
           locationId: remapOpt(locMap, ver.details.locationId),
           relatedRecordId: remapOpt(worldMap, ver.details.relatedRecordId),
           storyId: remapOpt(storyMap, ver.details.storyId),
+          mechanicsVideoId: remapOpt(assetMap, ver.details.mechanicsVideoId),
           referenceImageIds: remapIds(assetMap, ver.details.referenceImageIds),
           history: ver.details.history?.flatMap((entry) => {
             const mappedStoryId = storyMap.get(entry.storyId);
@@ -383,9 +385,11 @@ export async function instantiateTemplate(
           position: sh.position,
           title: sh.title,
           action: sh.action,
+          visualPrompt: sh.visualPrompt ?? "",
           camera: sh.camera,
           durationMs: sh.durationMs,
           characterVersionId: remapOpt(charVerMap, sh.characterVersionId),
+          tailFrameAssetId: remapOpt(assetMap, sh.tailFrameAssetId),
           production: (() => {
             const pic = remapOpt(assetMap, sh.production.pictureId);
             const vid = remapOpt(assetMap, sh.production.videoId);

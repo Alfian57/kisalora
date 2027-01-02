@@ -71,6 +71,7 @@ export async function captureUniverseSnapshot(
     assets.push({
       id: row.id,
       assetType: row.assetType,
+      audioCategory: row.audioCategory ?? null,
       originalName: row.originalName,
       title: row.title,
       tags: Array.isArray(row.tags) ? row.tags : [],
@@ -208,6 +209,7 @@ export async function captureUniverseSnapshot(
       description: ver.description,
       details: {
         ...ver.details,
+        mechanicsVideoId: keepAsset(ver.details.mechanicsVideoId),
         referenceImageIds: keepAssets(ver.details.referenceImageIds),
       },
       referenceId: keepAsset(ver.referenceId),
@@ -280,9 +282,11 @@ export async function captureUniverseSnapshot(
           position: sh.position,
           title: sh.title,
           action: sh.action,
+          visualPrompt: sh.visualPrompt,
           camera: sh.camera,
           durationMs: sh.durationMs,
           characterVersionId: sh.characterVersionId,
+          tailFrameAssetId: keepAsset(sh.tailFrameAssetId),
           production: (() => {
             const pic = keepAsset(sh.production.pictureId);
             const vid = keepAsset(sh.production.videoId);

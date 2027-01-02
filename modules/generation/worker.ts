@@ -48,6 +48,7 @@ import {
 } from "./model-registry";
 import { resolveElevenLabsOperation } from "./providers/elevenlabs";
 import { getFreshProviderEnabled } from "./providers/config-store";
+import { ProviderApiError } from "./providers/key-pool";
 import { getMediaProviderAdapter, isActiveAiProvider } from "./providers/registry";
 import type { ExtractedStemFile } from "./providers/types";
 import { releaseGeneration } from "./service";
@@ -955,23 +956,34 @@ export async function processGeneration(db: Database, id: string) {
       const errorCodeProp = (error as { code?: unknown } | null)?.code;
       const isProviderDisabledError =
         errorCodeProp === "PROVIDER_DISABLED" || errorCodeProp === "MODEL_DISABLED";
-      const isDefinitiveClientError =
-        (error instanceof ApiError && error.status >= 400 && error.status < 500)
-        || isProviderDisabledError;
-      const hasDispatchedToProvider = Boolean(
-        current.providerRequestId || current.providerState === "SUBMITTING" || current.providerState === "SUCCEEDED",
-      );
+      // Provider explicitly confirmed request rejection (4xx BAD_REQUEST) or terminal async task failure
+      // (VERTEX_VEO_FAILED / ALIBABA_TASK_FAILED / ELEVENLABS_*_FAILED / NEXABOT_JOB_FAILED).
+      const isDefinitiveProviderRejection =
+        error instanceof ProviderApiError
+        && error.category === "BAD_REQUEST"
+        && error.status >= 400
+        && error.status < 500
+        && !error.shouldFailover
+        && current.providerState !== "SUCCEEDED";
+      // Pre-submit local validation/policy 4xx ApiError or disabled provider before providerRequestId exists
+      // (covers errors thrown inside adapter.submitOrExecute before HTTP dispatch even after providerState="SUBMITTING").
+      const isDefinitivePreSubmitClientError =
+        !current.providerRequestId
+        && current.providerState !== "SUCCEEDED"
+        && ((error instanceof ApiError && error.status >= 400 && error.status < 500) || isProviderDisabledError);
       if (error instanceof ModerationError && (error.stage === "output" || error.status === 422)) {
         await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => undefined);
         if (current.providerState === "SUCCEEDED") await settleProviderSpendForJob(tx, id, "COMMITTED", { actualMicroUsd: current.providerBudget ?? undefined, now });
         await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, error.code);
-      } else if (isDefinitiveClientError && !hasDispatchedToProvider) {
+      } else if (isDefinitiveProviderRejection || isDefinitivePreSubmitClientError) {
         await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => undefined);
-        const failCode = error instanceof ApiError
+        const failCode = error instanceof ProviderApiError
           ? error.code
-          : typeof errorCodeProp === "string"
-            ? errorCodeProp
-            : "GENERATION_FAILED";
+          : error instanceof ApiError
+            ? error.code
+            : typeof errorCodeProp === "string"
+              ? errorCodeProp
+              : "GENERATION_FAILED";
         await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, failCode);
       } else if (isNonMockProvider && current.providerState === "SUCCEEDED") {
         await tx.update(generationJobs).set({
@@ -996,7 +1008,7 @@ export async function processGeneration(db: Database, id: string) {
         await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => {
           console.error("[generation] Private output needs storage reconciliation.", { jobId: id });
         });
-        const failureCode = error instanceof ModerationError || (isDefinitiveClientError && error instanceof ApiError)
+        const failureCode = error instanceof ModerationError
           ? error.code
           : "GENERATION_FAILED";
         await releaseGeneration(
@@ -1221,7 +1233,7 @@ async function saveOutput(
             updatedAt: now,
           })
           .where(and(eq(dialogueLines.id, line.id), eq(dialogueLines.revision, input.parameters.dialogueRevision),
-            eq(dialogueLines.text, input.parameters.text ?? "")))
+            eq(dialogueLines.text, input.parameters.dialogueSourceText ?? input.parameters.text ?? "")))
           .returning({ id: dialogueLines.id });
         if (updated) {
           await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: now })

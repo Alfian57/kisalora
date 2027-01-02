@@ -85,4 +85,20 @@ describe("Vertex AI OAuth2 token AES-256-GCM Redis cache", () => {
     expect(token.accessToken).toBe("ya29.must-never-touch-redis-in-plaintext");
     expect(fakeRedis.inspectStrings().size).toBe(0);
   });
+
+  it("uses runRedisCommand (lazy-connect status='wait') and configured keyPrefix for epoch invalidation (IT2-08)", async () => {
+    const lazyRedis = new FakeRedis();
+    lazyRedis.status = "wait";
+    const connectSpy = vi.fn(async () => {
+      lazyRedis.status = "ready";
+    });
+    Object.assign(lazyRedis, { connect: connectSpy });
+    setRedisClientForTests(lazyRedis);
+
+    await invalidateVertexTokenCacheAsync();
+
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+    const metaKey = "kisalora:vertex-unit:v1:secret:vertex-meta";
+    expect(await lazyRedis.hmget(metaKey, "_epoch")).toEqual(["1"]);
+  });
 });

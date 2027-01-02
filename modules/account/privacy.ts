@@ -22,12 +22,14 @@ import {
   projectTemplates,
   renderJobs,
   session,
+  storedImages,
   universeMembers,
   universes,
   user,
   verification,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { purgeBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
@@ -233,10 +235,22 @@ export async function deleteUserAccount(
       await releaseGeneration(tx, ownerId, job.id, "CANCELLED", now, "ACCOUNT_DELETED");
     }
 
-    await tx
+    const cancelledRenders = await tx
       .update(renderJobs)
       .set({ status: "FAILED", errorCode: "ACCOUNT_DELETED", updatedAt: now })
-      .where(and(eq(renderJobs.ownerUserId, ownerId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])));
+      .where(and(eq(renderJobs.ownerUserId, ownerId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])))
+      .returning({ outputAssetId: renderJobs.outputAssetId });
+    if (cancelledRenders.length > 0) {
+      await tx
+        .update(storedImages)
+        .set({ bytes: 1 })
+        .where(
+          and(
+            inArray(storedImages.id, cancelledRenders.map((r) => r.outputAssetId)),
+            isNull(storedImages.readyAt),
+          ),
+        );
+    }
 
     await tx
       .update(exportJobs)
@@ -286,6 +300,10 @@ export async function deleteUserAccount(
     await tx.delete(universeMembers).where(eq(universeMembers.userId, ownerId));
     await tx.delete(organizationMembers).where(eq(organizationMembers.userId, ownerId));
     await tx.delete(organizations).where(eq(organizations.ownerUserId, ownerId));
+    const deletedSessions = await tx
+      .select({ token: session.token })
+      .from(session)
+      .where(eq(session.userId, ownerId));
     await tx.delete(session).where(eq(session.userId, ownerId));
     await tx.delete(account).where(eq(account.userId, ownerId));
     await tx.delete(verification).where(eq(verification.identifier, accountRow.email));
@@ -321,14 +339,16 @@ export async function deleteUserAccount(
 
     return {
       removable,
+      sessionTokens: deletedSessions.map((row) => row.token),
       profileSlug: existingProfile?.slug ?? null,
       entrySlugs,
       hadListings,
     };
   });
 
-  // Step 4: Purge user media, export archives, and unpurchased personal template objects in the active backend ONLY (local OR s3).
+  // Step 4: Purge Redis cached Better Auth sessions, user media, export archives, and unpurchased personal template objects.
   await Promise.allSettled([
+    purgeBetterAuthUserSessions(ownerId, { extraTokens: cleanupInfo.sessionTokens }),
     removeUserAllStorage(ownerId),
     ...cleanupInfo.removable.map((tplId) => removeTemplateStorage(tplId)),
   ]);

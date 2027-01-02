@@ -1,12 +1,14 @@
+import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, count, eq } from "drizzle-orm";
-import { auditLogs, universes, user } from "@/db/schema";
+import { accountBans, auditLogs, storedImages, universes, user } from "@/db/schema";
+import { proxy } from "@/proxy";
 import { setUniverseState } from "@/modules/universe/service";
 import type { Database } from "@/db/connect";
 import { fixture, startTestDatabase } from "./database";
 import {
   addPortfolioComment, listPublishedPortfolios, moderatePortfolio, portfolioModerationQueue, publicPortfolio,
-  reportPortfolio, savePortfolioEntry, savePortfolioProfile,
+  readPublicPortfolioMedia, reportPortfolio, savePortfolioEntry, savePortfolioProfile,
 } from "@/modules/portfolio/service";
 
 vi.mock("server-only", () => ({}));
@@ -193,5 +195,93 @@ describe("public creator portfolios", () => {
 
     const view = await publicPortfolio("slug-dedup-creator");
     expect(view?.entries).toHaveLength(3);
+  });
+
+  it("IT1-10: proxy returns real HTTP 404 for banned creators and unpublished/missing project slugs", async () => {
+    const owner = await fixture(setup.db);
+    await savePortfolioProfile(owner.account.id, {
+      slug: "proxy-vis-creator",
+      displayName: "Proxy Vis",
+      bio: "",
+      isPublic: true,
+    });
+    const entry = await savePortfolioEntry(owner.account.id, owner.project.id, {
+      title: "Visible Project",
+      preview: "Published summary",
+      published: true,
+    });
+
+    const prevDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = "postgres://example.test/db";
+    try {
+      const okProfile = await proxy(new NextRequest("https://kisalora.example/en/creators/proxy-vis-creator"));
+      expect(okProfile.status).toBe(200);
+
+      const okEntry = await proxy(new NextRequest(`https://kisalora.example/en/creators/proxy-vis-creator/${entry.slug}`));
+      expect(okEntry.status).toBe(200);
+
+      const missingEntry = await proxy(new NextRequest("https://kisalora.example/en/creators/proxy-vis-creator/non-existent-proj"));
+      expect(missingEntry.status).toBe(404);
+
+      await setup.db.insert(accountBans).values({
+        userId: owner.account.id,
+        reason: "Banned creator portfolio check",
+        expiresAt: null,
+      });
+
+      const bannedProfile = await proxy(new NextRequest("https://kisalora.example/en/creators/proxy-vis-creator"));
+      expect(bannedProfile.status).toBe(404);
+
+      const bannedEntry = await proxy(new NextRequest(`https://kisalora.example/en/creators/proxy-vis-creator/${entry.slug}`));
+      expect(bannedEntry.status).toBe(404);
+    } finally {
+      if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDbUrl;
+    }
+  });
+
+  it("IT3-03: hides soft-deleted creators from public media, comments, reports, and directory listing", async () => {
+    const owner = await fixture(setup.db);
+    const visitor = await fixture(setup.db);
+    const [cover] = await setup.db.insert(storedImages).values({
+      ownerUserId: owner.account.id,
+      universeId: owner.project.id,
+      assetType: "image",
+      originalName: "cover.png",
+      mime: "image/png",
+      bytes: 128,
+      sha256: "e".repeat(64),
+      width: 64,
+      height: 64,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    }).returning({ id: storedImages.id });
+
+    await savePortfolioProfile(owner.account.id, {
+      slug: "soft-deleted-creator",
+      displayName: "Soon Deleted",
+      bio: "Temp bio",
+      isPublic: true,
+    });
+    const entry = await savePortfolioEntry(owner.account.id, owner.project.id, {
+      title: "Temporary Public Entry",
+      preview: "Published before account deletion",
+      published: true,
+      coverAssetId: cover!.id,
+    });
+
+    expect(await readPublicPortfolioMedia("soft-deleted-creator", entry.slug, cover!.id)).not.toBeNull();
+    const beforeList = await listPublishedPortfolios({ viewerId: visitor.account.id, pageSize: 48, excludeOwn: true });
+    expect(beforeList.items.some((item) => item.creatorSlug === "soft-deleted-creator")).toBe(true);
+
+    await setup.db.update(user).set({ deletedAt: new Date() }).where(eq(user.id, owner.account.id));
+
+    expect(await readPublicPortfolioMedia("soft-deleted-creator", entry.slug, cover!.id)).toBeNull();
+    await expect(addPortfolioComment(visitor.account.id, "soft-deleted-creator", "Should fail"))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(reportPortfolio(visitor.account.id, "soft-deleted-creator", { reason: "spam", details: "" }))
+      .rejects.toMatchObject({ status: 404 });
+    const afterList = await listPublishedPortfolios({ viewerId: visitor.account.id, pageSize: 48, excludeOwn: true });
+    expect(afterList.items.some((item) => item.creatorSlug === "soft-deleted-creator")).toBe(false);
   });
 });

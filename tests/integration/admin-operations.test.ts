@@ -3,13 +3,14 @@ import { and, count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import {
-  auditLogs, billingReviews, creditGrants, creditLedger, generationModelCatalog, mockSubscriptions,
-  paymentWebhookFailures, plans, storedImages, user,
+  auditLogs, billingReviews, creditGrants, creditLedger, generationJobs, generationModelCatalog, generationQuotes,
+  mockSubscriptions, paymentWebhookFailures, plans, storedImages, user,
 } from "@/db/schema";
+import { getAdminAnalytics } from "@/modules/admin/analytics";
 import { adminOverview } from "@/modules/admin/overview";
 import {
   adjustCredits, billingReviewResolutionInput, creditAdjustmentInput, listAccountCreditLedger,
-  lookupAccounts, resolveBillingReview,
+  lookupAccounts, readAdminAccount, resolveBillingReview, resolveReconciliationJob,
 } from "@/modules/admin/operations";
 import {
   activatePlanVersion, createPlanVersion, mapDodoPlanProduct, planVersionInput,
@@ -264,5 +265,125 @@ describe("admin operations with PostgreSQL", () => {
       billing: { webhookFailureCount: 1 } });
     expect(overview.worker).toEqual({ lastSeenAt: null });
     await expect(adminOverview("user")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("IT3-01 & IT3-02: excludes revoked grants, foreign payment modes, and soft-deleted subscribers from admin accounts and analytics", async () => {
+    const activeCustomer = await fixture(setup.db);
+    const deletedCustomer = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.active, true)));
+    if (!starter) throw new Error("Missing active Starter plan.");
+
+    const beforeAnalytics = await getAdminAnalytics("30d");
+
+    await setup.db.transaction(async (tx) => {
+      await grantCredit(tx, activeCustomer.account.id, "ADJUSTMENT", `it3-valid:${randomUUID()}`, 37, null, "mock");
+      const revokedId = await grantCredit(tx, activeCustomer.account.id, "ADJUSTMENT", `it3-revoked:${randomUUID()}`, 55, null, "mock");
+      if (revokedId) {
+        await tx.update(creditGrants).set({ revokedAt: new Date() }).where(eq(creditGrants.id, revokedId));
+      }
+      const testGrantId = await grantCredit(tx, activeCustomer.account.id, "ADJUSTMENT", `it3-test-mode:${randomUUID()}`, 91, null, "test");
+      if (testGrantId) {
+        await tx.insert(creditLedger).values({
+          ownerUserId: activeCustomer.account.id,
+          grantId: testGrantId,
+          eventKey: `it3-test-commit:${randomUUID()}`,
+          type: "COMMIT",
+          availableDelta: 0,
+          reservedDelta: -41,
+        });
+      }
+    });
+
+    await setup.db.insert(mockSubscriptions).values([
+      {
+        ownerUserId: activeCustomer.account.id,
+        planId: starter.id,
+        paymentMode: "mock",
+        periodStart: new Date(Date.now() - 60_000),
+        periodEnd: new Date(Date.now() + 30 * 86_400_000),
+      },
+      {
+        ownerUserId: deletedCustomer.account.id,
+        planId: starter.id,
+        paymentMode: "mock",
+        periodStart: new Date(Date.now() - 60_000),
+        periodEnd: new Date(Date.now() + 30 * 86_400_000),
+      },
+    ]);
+    await setup.db.update(user).set({ deletedAt: new Date() }).where(eq(user.id, deletedCustomer.account.id));
+
+    const lookedUp = await lookupAccounts(activeCustomer.account.email);
+    expect(lookedUp[0]?.availableCredits).toBe(37);
+    const readOne = await readAdminAccount(activeCustomer.account.id);
+    expect(readOne?.availableCredits).toBe(37);
+
+    const afterAnalytics = await getAdminAnalytics("30d");
+    expect(afterAnalytics.kpis.creditsGranted - beforeAnalytics.kpis.creditsGranted).toBe(37);
+    expect(afterAnalytics.kpis.creditsCommitted - beforeAnalytics.kpis.creditsCommitted).toBe(0);
+    expect(afterAnalytics.kpis.activePaidSubscribers - beforeAnalytics.kpis.activePaidSubscribers).toBe(1);
+    expect(afterAnalytics.kpis.mrrCents - beforeAnalytics.kpis.mrrCents).toBe(starter.priceCents);
+  });
+
+  it("IT3-10: deletes unready reconciliation storage object only after DB transaction commits", async () => {
+    const customer = await fixture(setup.db);
+    const operator = await admin();
+    const storageMod = await import("@/modules/asset/storage");
+    const deleteSpy = vi.spyOn(storageMod, "deleteAssetObject").mockResolvedValue(undefined);
+
+    const [quote] = await setup.db.insert(generationQuotes).values({
+      ownerUserId: customer.account.id,
+      universeId: customer.project.id,
+      modelCode: "image-draft",
+      modelVersion: 1,
+      kind: "image",
+      providerMode: "mock",
+      prompt: "Reconciliation release ordering test",
+      credits: 10,
+      estimatedStorageBytes: 1024,
+      expiresAt: new Date(Date.now() + 600_000),
+    }).returning({ id: generationQuotes.id });
+
+    const [job] = await setup.db.insert(generationJobs).values({
+      ownerUserId: customer.account.id,
+      universeId: customer.project.id,
+      quoteId: quote!.id,
+      provider: "mock",
+      modelCode: "image-draft",
+      modelVersion: 1,
+      status: "RECONCILIATION",
+      idempotencyKey: `it3-recon-${randomUUID()}`,
+    }).returning({ id: generationJobs.id });
+
+    const [unready] = await setup.db.insert(storedImages).values({
+      ownerUserId: customer.account.id,
+      universeId: customer.project.id,
+      assetType: "image",
+      generationJobId: job!.id,
+      originalName: "pending.png",
+      mime: "image/png",
+      bytes: 1024,
+      sha256: "d".repeat(64),
+      width: 64,
+      height: 64,
+      readyAt: null,
+    }).returning({ id: storedImages.id });
+
+    let statusDuringDelete: string | undefined;
+    deleteSpy.mockImplementationOnce(async () => {
+      const [currentJob] = await setup.db.select({ status: generationJobs.status })
+        .from(generationJobs)
+        .where(eq(generationJobs.id, job!.id));
+      statusDuringDelete = currentJob?.status;
+    });
+
+    await resolveReconciliationJob(operator.id, job!.id, {
+      action: "release",
+      note: "Verified failed upstream, releasing safely.",
+    });
+
+    expect(deleteSpy).toHaveBeenCalledWith(customer.account.id, customer.project.id, "image", unready!.id);
+    // Visible as FAILED from an outside connection ONLY if deleteAssetObject ran post-commit!
+    expect(statusDuringDelete).toBe("FAILED");
+    deleteSpy.mockRestore();
   });
 });

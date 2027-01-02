@@ -15,7 +15,7 @@ import { durationMs, hasVisibleRange, type TimeRange } from "@/modules/timeline/
 import { timecode } from "@/modules/timeline/editing";
 import { contentUrl, type EditorProps } from "./editor-types";
 import { Modal, NumberField, Tool } from "./controls";
-import { RequestError, requestData } from "./requests";
+import { RequestError, buildRenderExportIdempotencyKey, requestData } from "./requests";
 import type { TimelineState } from "./use-timeline";
 import styles from "./editor.module.css";
 
@@ -146,10 +146,17 @@ export function ExportDialog({ project, timeline, history, close, media }: {
     try {
       const saved = retryJobId ? undefined : await flush();
       if (!retryJobId && !saved) { setError(t("saveError")); return; }
-      const wmTag = limits.renderWatermark ? "wm" : "clean";
-      const bandTag = antiBandingExport ? "deband" : "rawband";
-      const key = retryJobId ? `retry:${retryJobId}`
-        : `v2:${storyId}:${saved?.revision}:${range.startMs}:${range.endMs}:${height}:${masterAudioPreset}:${bandTag}:${wmTag}`;
+      const key = buildRenderExportIdempotencyKey({
+        retryJobId,
+        storyId,
+        revision: saved?.revision,
+        range,
+        height,
+        masterAudioPreset,
+        antiBandingExport,
+        embedAiProvenance,
+        renderWatermark: limits.renderWatermark,
+      });
       const body = retryJobId ? { retryJobId } : {
         schemaVersion: 2,
         storyId,

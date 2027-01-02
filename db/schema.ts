@@ -974,6 +974,7 @@ export const generationQuotes = pgTable("generation_quotes", {
     zeroDriftComposite?: boolean;
     dialogueId?: string;
     dialogueRevision?: number;
+    dialogueSourceText?: string;
     voiceSpeed?: number;
     voiceStability?: number;
     voiceSimilarityBoost?: number;

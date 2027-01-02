@@ -308,6 +308,9 @@ export async function updateSupportChatSettings(
       ) {
         throw new ApiError(400, "INVALID_SUPPORT_MODEL", "errors.validation");
       }
+      if (!catalogRow.enabled) {
+        throw new ApiError(400, "MODEL_DISABLED", "errors.modelDisabled");
+      }
       const providerCfg = await getEffectiveProviderConfig(tx, catalogRow.provider);
       if (!providerCfg.enabled) {
         throw new ApiError(400, "PROVIDER_DISABLED", "errors.modelDisabled");

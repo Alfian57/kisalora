@@ -1008,4 +1008,85 @@ describe("dynamic AI provider kill-switch & cross-provider adaptation", () => {
     expect(failedJob.errorCode).toBe("PROVIDER_DISABLED");
     expect(failedJob.creditsReserved).toBe(0);
   });
+
+  it("IT2-13: does not count failed LLM jobs or unsubmitted LLM quotes against monthlyLlmCalls", async () => {
+    const db = setup.db;
+    const { countMonthlyLlmUsage } = await import("@/modules/generation/budget");
+    const { generationJobs, generationQuotes } = await import("@/db/schema");
+    const { account, project } = await fixture(db);
+    const now = new Date();
+    const periodStart = new Date(now.getTime() - 60_000);
+
+    // Unsubmitted expired LLM quote
+    await db.insert(generationQuotes).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      modelCode: "llm-qwen-flash",
+      modelVersion: 1,
+      kind: "llm",
+      providerMode: "mock",
+      parameters: {},
+      prompt: "Expired preview quote",
+      credits: 1,
+      estimatedStorageBytes: 1024,
+      expiresAt: new Date(now.getTime() - 1000),
+      createdAt: now,
+    });
+
+    // Submitted FAILED LLM job
+    const [failedQuote] = await db.insert(generationQuotes).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      modelCode: "llm-qwen-flash",
+      modelVersion: 1,
+      kind: "llm",
+      providerMode: "mock",
+      parameters: {},
+      prompt: "Failed LLM job quote",
+      credits: 1,
+      estimatedStorageBytes: 1024,
+      expiresAt: new Date(now.getTime() + 60_000),
+      createdAt: now,
+    }).returning({ id: generationQuotes.id });
+    await db.insert(generationJobs).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      quoteId: failedQuote!.id,
+      modelCode: "llm-qwen-flash",
+      modelVersion: 1,
+      provider: "mock",
+      status: "FAILED",
+      idempotencyKey: `it2-failed-llm-${randomUUID()}`,
+      createdAt: now,
+    });
+
+    // Submitted COMPLETED LLM job (SHOULD count as 1!)
+    const [okQuote] = await db.insert(generationQuotes).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      modelCode: "llm-qwen-flash",
+      modelVersion: 1,
+      kind: "llm",
+      providerMode: "mock",
+      parameters: {},
+      prompt: "Completed LLM job quote",
+      credits: 1,
+      estimatedStorageBytes: 1024,
+      expiresAt: new Date(now.getTime() + 60_000),
+      createdAt: now,
+    }).returning({ id: generationQuotes.id });
+    await db.insert(generationJobs).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      quoteId: okQuote!.id,
+      modelCode: "llm-qwen-flash",
+      modelVersion: 1,
+      provider: "mock",
+      status: "COMPLETED",
+      idempotencyKey: `it2-ok-llm-${randomUUID()}`,
+      createdAt: now,
+    });
+
+    expect(await countMonthlyLlmUsage(db, account.id, periodStart)).toBe(1);
+  });
 });

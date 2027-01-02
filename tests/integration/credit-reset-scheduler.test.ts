@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { creditLedger, creditResetRuns, creditResetSchedules, session, user } from "@/db/schema";
+import { accountBans, creditLedger, creditResetRuns, creditResetSchedules, session, user } from "@/db/schema";
 import {
   expireAndReadCredit,
   grantCredit,
@@ -371,5 +371,47 @@ describe("credit reset scheduler CRUD, locking & resilience (TEST-P0-9, BUG-001,
       .from(creditLedger)
       .where(eq(creditLedger.grantId, grantId!));
     expect(expireRows.filter((r) => r.eventKey.startsWith(`expire:${grantId!}`)).length).toBe(3);
+  });
+
+  it("IT1-07: excludes actively banned accounts from bonus resets and rejects reactivating a completed once schedule without runAtJakarta", async () => {
+    const [bannedUser] = await db
+      .insert(user)
+      .values({ name: "Banned Reset User", email: "reset-banned@example.test", role: "user", emailVerified: true })
+      .returning({ id: user.id });
+    const runNow = new Date("2026-05-01T00:00:00.000Z");
+    await db.insert(accountBans).values({
+      userId: bannedUser!.id,
+      reason: "Banned before reset",
+      createdAt: new Date("2026-04-30T00:00:00.000Z"),
+      expiresAt: null,
+    });
+
+    mailMocks.sendBonusCreditResetMail.mockClear();
+    const sched = await createCreditResetSchedule(db, adminId, {
+      name: "Banned Exclusion Check",
+      description: "",
+      scheduleType: "once",
+      runAtJakarta: "2026-05-01T07:00",
+      hourJakarta: 7,
+      minuteJakarta: 0,
+      targetPlanCodes: ["explorer"],
+      expiryDays: 14,
+      sendEmailNotice: true,
+      active: true,
+    }, new Date("2026-04-29T00:00:00.000Z"));
+
+    const executed = await executeCreditResetSchedule(db, sched.id, { now: runNow });
+    expect(executed.run.completedAt?.toISOString()).toBe(runNow.toISOString());
+
+    const bannedBal = await db.transaction((tx) => expireAndReadCredit(tx, bannedUser!.id, runNow));
+    expect(bannedBal.available).toBe(0);
+    expect(mailMocks.sendBonusCreditResetMail).not.toHaveBeenCalledWith(
+      expect.objectContaining({ to: "reset-banned@example.test" }),
+    );
+
+    // Completed once schedule has nextRunAt === null; reactivating without runAtJakarta must return 400
+    await expect(
+      updateCreditResetSchedule(db, adminId, sched.id, { active: true }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, universes } from "@/db/schema";
+import { accountBans, checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, mockSubscriptions, plans, universes, user } from "@/db/schema";
 import {
-  changeSubscription, createCheckout, readCheckout, scheduleSubscription, simulateCheckout, simulateRenewal,
+  changeSubscription, createCheckout, processAnnualCreditDrips, readCheckout, scheduleSubscription, simulateCheckout, simulateRenewal,
 } from "@/modules/billing/service";
 import { readUsage } from "@/modules/credit/usage";
 import { quoteInput } from "@/modules/generation/contracts";
@@ -151,5 +151,48 @@ describe("simulated billing with PostgreSQL", () => {
     } finally {
       vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
     }
+  });
+
+  it("IT1-06: processAnnualCreditDrips grants cycle-2 credits only to active, non-banned, non-deleted accounts", async () => {
+    const { db } = setup;
+    const activeSub = await fixture(db);
+    const bannedSub = await fixture(db);
+    const deletedSub = await fixture(db);
+    const [starter] = await db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.active, true)));
+    const now = new Date("2026-06-01T00:00:00.000Z");
+    const periodStart = new Date("2026-05-01T00:00:00.000Z");
+    const periodEnd = new Date("2027-05-01T00:00:00.000Z");
+    const nextCreditDripAt = new Date("2026-05-31T00:00:00.000Z");
+
+    for (const entry of [activeSub, bannedSub, deletedSub]) {
+      await db.insert(mockSubscriptions).values({
+        ownerUserId: entry.account.id,
+        planId: starter!.id,
+        billingInterval: "year",
+        paymentMode: "mock",
+        periodStart,
+        periodEnd,
+        creditCyclesGranted: 1,
+        nextCreditDripAt,
+        providerStatus: "active",
+      });
+    }
+    await db.insert(accountBans).values({
+      userId: bannedSub.account.id,
+      reason: "Banned during annual cycle",
+      createdAt: periodStart,
+      expiresAt: null,
+    });
+    await db.update(user).set({ deletedAt: periodStart }).where(eq(user.id, deletedSub.account.id));
+
+    const dripped = await processAnnualCreditDrips(db, now);
+    expect(dripped).toBe(1);
+
+    const activeGrants = await db.select().from(creditGrants).where(eq(creditGrants.ownerUserId, activeSub.account.id));
+    const bannedGrants = await db.select().from(creditGrants).where(eq(creditGrants.ownerUserId, bannedSub.account.id));
+    const deletedGrants = await db.select().from(creditGrants).where(eq(creditGrants.ownerUserId, deletedSub.account.id));
+    expect(activeGrants).toHaveLength(1);
+    expect(bannedGrants).toHaveLength(0);
+    expect(deletedGrants).toHaveLength(0);
   });
 });

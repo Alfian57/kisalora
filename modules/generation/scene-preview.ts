@@ -282,7 +282,7 @@ export async function quoteAndQueueScenePreviewSheet(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 
@@ -719,7 +719,7 @@ export async function queueSceneDialogueBatch(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 
@@ -899,7 +899,7 @@ export async function quoteAndQueueWorldPropsSheet(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 

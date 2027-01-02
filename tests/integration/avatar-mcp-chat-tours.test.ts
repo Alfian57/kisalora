@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { eq } from "drizzle-orm";
-import { creatorProfiles, mcpTokens, universeMembers, universes, user } from "@/db/schema";
+import { creatorProfiles, generationModelCatalog, mcpTokens, universeMembers, universes, user } from "@/db/schema";
 import { canReadUserAvatar, deleteUserAvatar, serveUserAvatar, uploadUserAvatar } from "@/modules/asset/avatar";
 import { DEFAULT_USER_AVATAR_KEYS, defaultAvatarUrl, parseDefaultAvatarKey } from "@/modules/asset/defaults";
 import { dispatchMcpMessage } from "@/modules/mcp/protocol";
@@ -296,5 +296,64 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     const ragOnlyRuntime = await resolveSupportChatRuntimeModel();
     expect(ragOnlyRuntime.mode).toBe("rag_only");
     invalidateSupportChatSettingsCache();
+  });
+
+  it("IT3-04 & IT3-13: blocks avatars of soft-deleted users or deleted shared universes and rejects disabled support LLM models", async () => {
+    const [delOwner, delCollab, delPeer] = await setup.db
+      .insert(user)
+      .values([
+        { name: "Del Owner", email: "del-owner-it3@example.test", emailVerified: true, role: "user", image: "avatar:22222222-2222-4222-8222-222222222222" },
+        { name: "Del Collab", email: "del-collab-it3@example.test", emailVerified: true, role: "user", image: "avatar:33333333-3333-4333-8333-333333333333" },
+        { name: "Del Peer", email: "del-peer-it3@example.test", emailVerified: true, role: "user" },
+      ])
+      .returning({ id: user.id });
+
+    const [delWorld] = await setup.db
+      .insert(universes)
+      .values({ ownerUserId: delOwner!.id, name: "Deleted Shared World", projectLanguage: "en" })
+      .returning({ id: universes.id });
+    await setup.db.insert(universeMembers).values([
+      { universeId: delWorld!.id, userId: delCollab!.id, role: "editor", invitedBy: delOwner!.id },
+      { universeId: delWorld!.id, userId: delPeer!.id, role: "reviewer", invitedBy: delOwner!.id },
+    ]);
+
+    expect(await canReadUserAvatar(setup.db, { id: delCollab!.id, role: "user" }, delOwner!.id)).toBe(true);
+    expect(await canReadUserAvatar(setup.db, { id: delOwner!.id, role: "user" }, delCollab!.id)).toBe(true);
+    expect(await canReadUserAvatar(setup.db, { id: delPeer!.id, role: "user" }, delCollab!.id)).toBe(true);
+
+    await setup.db.update(universes).set({ deletedAt: new Date() }).where(eq(universes.id, delWorld!.id));
+    expect(await canReadUserAvatar(setup.db, { id: delCollab!.id, role: "user" }, delOwner!.id)).toBe(false);
+    expect(await canReadUserAvatar(setup.db, { id: delOwner!.id, role: "user" }, delCollab!.id)).toBe(false);
+    expect(await canReadUserAvatar(setup.db, { id: delPeer!.id, role: "user" }, delCollab!.id)).toBe(false);
+
+    await setup.db.insert(creatorProfiles).values({
+      ownerUserId: delOwner!.id,
+      slug: "del-owner-it3",
+      displayName: "Del Owner",
+      bio: "",
+      isPublic: true,
+    });
+    expect(await canReadUserAvatar(setup.db, null, delOwner!.id)).toBe(true);
+    await setup.db.update(user).set({ deletedAt: new Date() }).where(eq(user.id, delOwner!.id));
+    expect(await canReadUserAvatar(setup.db, null, delOwner!.id)).toBe(false);
+    await expect(serveUserAvatar(setup.db, { id: adminId, role: "admin" }, delOwner!.id))
+      .rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+
+    // IT3-13: saving support chat settings with a disabled LLM catalog model must fail with 400 MODEL_DISABLED
+    await setup.db.update(generationModelCatalog)
+      .set({ enabled: false })
+      .where(eq(generationModelCatalog.code, "llm-qwen-flash"));
+    try {
+      await expect(updateSupportChatSettings(adminId, {
+        mode: "catalog",
+        modelCode: "llm-qwen-flash",
+        maxOutputTokens: 320,
+        temperature: 0.2,
+      })).rejects.toMatchObject({ status: 400, code: "MODEL_DISABLED" });
+    } finally {
+      await setup.db.update(generationModelCatalog)
+        .set({ enabled: true })
+        .where(eq(generationModelCatalog.code, "llm-qwen-flash"));
+    }
   });
 });

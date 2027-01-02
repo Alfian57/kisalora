@@ -10,6 +10,7 @@ import {
   characters,
   characterVersions,
   generationJobs,
+  generationQuotes,
   scenes,
   shots,
   storedImages,
@@ -65,6 +66,37 @@ type PersistDerivedInput = {
   autoApprove?: boolean;
 };
 
+export async function cleanupDerivedImageAsset(
+  db: Database,
+  ownerId: string,
+  universeId: string,
+  assetId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(generationQuotes)
+      .where(
+        and(
+          eq(generationQuotes.ownerUserId, ownerId),
+          eq(generationQuotes.universeId, universeId),
+          eq(generationQuotes.referenceId, assetId),
+          sql`NOT EXISTS (SELECT 1 FROM generation_jobs gj WHERE gj.quote_id = ${generationQuotes.id})`,
+        ),
+      );
+    await tx
+      .delete(storedImages)
+      .where(
+        and(
+          eq(storedImages.id, assetId),
+          eq(storedImages.ownerUserId, ownerId),
+          eq(storedImages.universeId, universeId),
+          eq(storedImages.assetType, "image"),
+        ),
+      );
+  });
+  await deleteAssetObject(ownerId, universeId, "image", assetId).catch(() => undefined);
+}
+
 /**
  * Persists a 0-credit derived image (crop, face-only extract, accessory slice, or face patch source)
  * into private storage with advisory lock, quota enforcement, and asset_dependencies provenance.
@@ -74,79 +106,90 @@ export async function persistDerivedImageAsset(
   input: PersistDerivedInput,
 ): Promise<{ assetId: string; width: number; height: number; bytes: number; mime: string }> {
   const now = new Date();
-  const assetId = await db.transaction(async (tx) => {
-    await lockVerifiedOwner(tx, input.ownerId);
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
-    const { limits } = await readEffectivePlan(tx, input.ownerId, now);
-    const [{ usage }] = await tx
-      .select({
-        usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
-      })
-      .from(storedImages)
-      .innerJoin(universes, eq(universes.id, storedImages.universeId))
-      .where(and(eq(storedImages.ownerUserId, input.ownerId), isNull(universes.deletedAt)));
-    if (usage + input.buffer.length > limits.storageBytes) {
-      throw new ApiError(403, "STORAGE_QUOTA_EXCEEDED", "errors.storageQuota");
+  let committedAssetId: string | null = null;
+  let assetId: string;
+  try {
+    assetId = await db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, input.ownerId);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
+      const { limits } = await readEffectivePlan(tx, input.ownerId, now);
+      const [{ usage }] = await tx
+        .select({
+          usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
+        })
+        .from(storedImages)
+        .innerJoin(universes, eq(universes.id, storedImages.universeId))
+        .where(and(eq(storedImages.ownerUserId, input.ownerId), isNull(universes.deletedAt)));
+      if (usage + input.buffer.length > limits.storageBytes) {
+        throw new ApiError(403, "STORAGE_QUOTA_EXCEEDED", "errors.storageQuota");
+      }
+
+      const [inserted] = await tx
+        .insert(storedImages)
+        .values({
+          ownerUserId: input.ownerId,
+          universeId: input.universeId,
+          assetType: "image",
+          renderSource: "extract",
+          originalName: input.originalName.slice(0, 180),
+          title: input.title.slice(0, 120),
+          tags: input.tags,
+          folder: (input.folder || "AI Studio").slice(0, 80),
+          parentAssetId: input.parentAssetId,
+          syntheticPolicyVersion: input.syntheticPolicyVersion ?? null,
+          mime: input.mime,
+          bytes: input.buffer.length,
+          sha256: input.sha256,
+          width: input.width,
+          height: input.height,
+          readyAt: now,
+          approvedAt: input.autoApprove !== false ? now : null,
+        })
+        .returning({ id: storedImages.id });
+
+      const id = inserted!.id;
+      await enforceAccountCapacity(tx, input.ownerId, limits);
+      await tx
+        .insert(assetDependencies)
+        .values({
+          universeId: input.universeId,
+          sourceAssetId: input.parentAssetId,
+          targetAssetId: id,
+          relation: "reference_to_output",
+        })
+        .onConflictDoNothing();
+
+      const ext = input.mime === "image/png" ? "png" : "webp";
+      const scratch = await createScratchFilePath(`derived-${id}-${randomUUID()}.${ext}`);
+      try {
+        await writeFile(scratch, input.buffer, { mode: 0o640 });
+        committedAssetId = id;
+        await commitStagedAsset(
+          input.ownerId,
+          input.universeId,
+          "image",
+          id,
+          scratch,
+          input.buffer.length,
+          input.sha256,
+          input.mime,
+        );
+      } catch (error) {
+        committedAssetId = null;
+        await deleteAssetObject(input.ownerId, input.universeId, "image", id).catch(() => undefined);
+        throw error;
+      } finally {
+        await rm(scratch, { force: true }).catch(() => undefined);
+      }
+
+      return id;
+    });
+  } catch (error) {
+    if (committedAssetId) {
+      await deleteAssetObject(input.ownerId, input.universeId, "image", committedAssetId).catch(() => undefined);
     }
-
-    const [inserted] = await tx
-      .insert(storedImages)
-      .values({
-        ownerUserId: input.ownerId,
-        universeId: input.universeId,
-        assetType: "image",
-        renderSource: "extract",
-        originalName: input.originalName.slice(0, 180),
-        title: input.title.slice(0, 120),
-        tags: input.tags,
-        folder: (input.folder || "AI Studio").slice(0, 80),
-        parentAssetId: input.parentAssetId,
-        syntheticPolicyVersion: input.syntheticPolicyVersion ?? null,
-        mime: input.mime,
-        bytes: input.buffer.length,
-        sha256: input.sha256,
-        width: input.width,
-        height: input.height,
-        readyAt: now,
-        approvedAt: input.autoApprove !== false ? now : null,
-      })
-      .returning({ id: storedImages.id });
-
-    const id = inserted!.id;
-    const ext = input.mime === "image/png" ? "png" : "webp";
-    const scratch = await createScratchFilePath(`derived-${id}-${randomUUID()}.${ext}`);
-    try {
-      await writeFile(scratch, input.buffer, { mode: 0o640 });
-      await commitStagedAsset(
-        input.ownerId,
-        input.universeId,
-        "image",
-        id,
-        scratch,
-        input.buffer.length,
-        input.sha256,
-        input.mime,
-      );
-    } catch (error) {
-      await deleteAssetObject(input.ownerId, input.universeId, "image", id).catch(() => undefined);
-      throw error;
-    } finally {
-      await rm(scratch, { force: true }).catch(() => undefined);
-    }
-
-    await tx
-      .insert(assetDependencies)
-      .values({
-        universeId: input.universeId,
-        sourceAssetId: input.parentAssetId,
-        targetAssetId: id,
-        relation: "reference_to_output",
-      })
-      .onConflictDoNothing();
-
-    await enforceAccountCapacity(tx, input.ownerId, limits);
-    return id;
-  });
+    throw error;
+  }
 
   return {
     assetId,
@@ -811,37 +854,44 @@ export async function queueFaceDetailerPatch(
     .join(" ")
     .slice(0, 1950);
 
-  const quote = await createQuote(db, ownerId, {
-    universeId: source.universeId,
-    shotId: input.shotId,
-    modelCode: chosenModelCode,
-    kind: "image",
-    referenceSelection: "manual",
-    referenceVersionIds: [patchAssetId, faceRef.id],
-    providerProcessingAccepted: input.providerProcessingAccepted,
-    parameters: {
-      feature: input.shotId ? "shot" : "general",
-      aspectRatio: "1:1",
-      prompt,
-      title: `${(source.title || source.originalName || "Keyframe").slice(0, 84)} (Face-Locked)`,
-      folder: source.folder || "AI Studio",
-      zeroDriftComposite: true,
-      facePatchBox: {
-        sourceAssetId: source.id,
-        x: clampedBox.left,
-        y: clampedBox.top,
-        size: clampedBox.size,
-        featherPx: input.box.featherPx,
+  let quote;
+  let job;
+  try {
+    quote = await createQuote(db, ownerId, {
+      universeId: source.universeId,
+      shotId: input.shotId,
+      modelCode: chosenModelCode,
+      kind: "image",
+      referenceSelection: "manual",
+      referenceVersionIds: [patchAssetId, faceRef.id],
+      providerProcessingAccepted: input.providerProcessingAccepted,
+      parameters: {
+        feature: input.shotId ? "shot" : "general",
+        aspectRatio: "1:1",
+        prompt,
+        title: `${(source.title || source.originalName || "Keyframe").slice(0, 84)} (Face-Locked)`,
+        folder: source.folder || "AI Studio",
+        zeroDriftComposite: true,
+        facePatchBox: {
+          sourceAssetId: source.id,
+          x: clampedBox.left,
+          y: clampedBox.top,
+          size: clampedBox.size,
+          featherPx: input.box.featherPx,
+        },
       },
-    },
-  });
+    });
 
-  const job = await submitJob(
-    db,
-    ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-    fullKey,
-  );
+    job = await submitJob(
+      db,
+      ownerId,
+      { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
+      fullKey,
+    );
+  } catch (error) {
+    await cleanupDerivedImageAsset(db, ownerId, source.universeId, patchAssetId).catch(() => undefined);
+    throw error;
+  }
 
   return {
     jobId: job.jobId,

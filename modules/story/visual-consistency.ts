@@ -1,15 +1,13 @@
 import "server-only";
 import { z } from "zod";
-import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
   characterReferenceSlots,
   characterVersions,
   characters,
   locations,
-  generationQuotes,
   locationVersions,
   scenes,
   shots,
@@ -32,6 +30,7 @@ import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
@@ -504,30 +503,8 @@ export async function analyzeShotVisualConsistency(
           await lockVerifiedOwner(tx, row.ownerUserId);
           const now = new Date();
           const periodStart = resolveCurrentMonthlyWindow(ownerPeriodStart ?? now, now).start;
-          const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-            tx
-              .select({ quoteLlm: count() })
-              .from(generationQuotes)
-              .where(
-                and(
-                  eq(generationQuotes.ownerUserId, row.ownerUserId),
-                  eq(generationQuotes.kind, "llm"),
-                  gte(generationQuotes.createdAt, periodStart),
-                ),
-              ),
-            tx
-              .select({ directLlm: count() })
-              .from(aiProviderSpendLedger)
-              .where(
-                and(
-                  eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
-                  inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
-                  inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-                  gte(aiProviderSpendLedger.createdAt, periodStart),
-                ),
-              ),
-          ]);
-          if (Number(quoteLlm) + Number(directLlm) >= monthlyLlmLimit) {
+          const usedLlm = await countMonthlyLlmUsage(tx, row.ownerUserId, periodStart);
+          if (usedLlm >= monthlyLlmLimit) {
             throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
           }
           const spend = await reserveProviderSpend(tx, {

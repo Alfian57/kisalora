@@ -173,7 +173,9 @@ export async function buildAndPersistReferenceCollage(
   const inheritedSyntheticPolicyVersion =
     syntheticVersions.size === 1 ? ([...syntheticVersions][0] ?? null) : null;
 
-  return db.transaction(async (tx) => {
+  let committedAssetId: string | null = null;
+  try {
+    return await db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
@@ -211,26 +213,6 @@ export async function buildAndPersistReferenceCollage(
       .returning({ id: storedImages.id });
 
     const assetId = inserted!.id;
-    const scratchPath = await createScratchFilePath(`collage-${assetId}.webp`);
-    try {
-      await writeFile(scratchPath, collage.buffer, { mode: 0o640 });
-      await commitStagedAsset(
-        ownerId,
-        universeId,
-        "image",
-        assetId,
-        scratchPath,
-        collage.bytes,
-        collage.sha256,
-        collage.mime,
-      );
-    } catch (error) {
-      await deleteAssetObject(ownerId, universeId, "image", assetId).catch(() => undefined);
-      throw error;
-    } finally {
-      await rm(scratchPath, { force: true }).catch(() => undefined);
-    }
-
     await enforceAccountCapacity(tx, ownerId, limits);
     await tx
       .insert(assetDependencies)
@@ -244,6 +226,28 @@ export async function buildAndPersistReferenceCollage(
       )
       .onConflictDoNothing();
 
+    const scratchPath = await createScratchFilePath(`collage-${assetId}.webp`);
+    try {
+      await writeFile(scratchPath, collage.buffer, { mode: 0o640 });
+      committedAssetId = assetId;
+      await commitStagedAsset(
+        ownerId,
+        universeId,
+        "image",
+        assetId,
+        scratchPath,
+        collage.bytes,
+        collage.sha256,
+        collage.mime,
+      );
+    } catch (error) {
+      committedAssetId = null;
+      await deleteAssetObject(ownerId, universeId, "image", assetId).catch(() => undefined);
+      throw error;
+    } finally {
+      await rm(scratchPath, { force: true }).catch(() => undefined);
+    }
+
     return {
       collageAssetId: assetId,
       width: collage.width,
@@ -252,4 +256,10 @@ export async function buildAndPersistReferenceCollage(
       sourceAssetIds: orderedIds,
     };
   });
+  } catch (error) {
+    if (committedAssetId) {
+      await deleteAssetObject(ownerId, universeId, "image", committedAssetId).catch(() => undefined);
+    }
+    throw error;
+  }
 }

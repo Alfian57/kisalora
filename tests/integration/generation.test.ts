@@ -343,4 +343,98 @@ const execFile = promisify(execFileCallback);
       code: "UNIVERSE_HAS_ACTIVE_JOBS",
     });
   });
+
+  it("IT2-05: allows audio-isolation quote + submitJob on a video asset", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({
+      ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
+    });
+    const [video] = await db.insert(storedImages).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "video",
+      originalName: "noisy-clip.mp4",
+      mime: "video/mp4",
+      bytes: 2048,
+      sha256: "e".repeat(64),
+      width: 640,
+      height: 360,
+      durationMs: 4000,
+      readyAt: new Date(),
+    }).returning({ id: storedImages.id });
+
+    const quote = await createQuote(db, account.id, quoteInput.parse({
+      universeId: project.id,
+      modelCode: "audio-isolation",
+      kind: "audio",
+      parameters: { audioReferenceId: video!.id, title: "Isolated Dialogue" },
+      referenceVersionIds: [],
+    }));
+    const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
+    expect(job.status).toBe("QUEUED");
+  });
+
+  it("IT2-03: releases credits and marks FAILED (not RECONCILIATION) on definitive 422 ProviderApiError", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const { ProviderApiError } = await import("@/modules/generation/providers/key-pool");
+    const registryMod = await import("@/modules/generation/providers/registry");
+    const configStoreMod = await import("@/modules/generation/providers/config-store");
+    const adapterSpy = vi.spyOn(registryMod, "getMediaProviderAdapter").mockReturnValue({
+      provider: "alibaba",
+      isConfigured: async () => true,
+      allowedMediaHostSuffixes: () => ["aliyuncs.com"],
+      submitOrExecute: async () => {
+        throw new ProviderApiError({
+          provider: "alibaba",
+          message: "Prompt rejected by upstream policy",
+          status: 422,
+          code: "ALIBABA_TASK_FAILED",
+          category: "BAD_REQUEST",
+          shouldFailover: false,
+        });
+      },
+    });
+    const enabledSpy = vi.spyOn(configStoreMod, "getFreshProviderEnabled").mockResolvedValue(true);
+    const moderationMod = await import("@/modules/generation/moderation");
+    const moderationSpy = vi.spyOn(moderationMod, "moderateContent").mockResolvedValue(undefined);
+    const { resolve } = await import("node:path");
+    const { mkdir } = await import("node:fs/promises");
+    const testRoot = resolve(".local/test-storage");
+    await mkdir(testRoot, { recursive: true });
+    try {
+      vi.stubEnv("STORAGE_ROOT", testRoot);
+      vi.stubEnv("KISALORA_ENV", "production");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
+      vi.stubEnv("DODO_MODERATION_MODE", "live");
+      vi.stubEnv("AI_PROVIDER_MODE", "live");
+      vi.stubEnv("AI_ENABLED_MODELS", "image-draft");
+      vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "15000");
+      vi.stubEnv("ALIBABA_MAX_JOB_MICRO_USD", "50000");
+      vi.stubEnv("ALIBABA_DAILY_BUDGET_MICRO_USD", "500000");
+      vi.stubEnv("ALIBABA_MONTHLY_BUDGET_MICRO_USD", "5000000");
+      const quote = await createQuote(db, account.id, quoteInput.parse({
+        universeId: project.id,
+        modelCode: "image-draft",
+        kind: "image",
+        providerProcessingAccepted: true,
+        parameters: { prompt: "Policy-rejected scene" },
+        referenceVersionIds: [],
+      }));
+      const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
+      await processGeneration(db, job.jobId);
+      const after = await getJob(db, account.id, job.jobId);
+      expect(after).toMatchObject({ status: "FAILED", errorCode: "ALIBABA_TASK_FAILED", creditsReserved: 0 });
+      expect(await readUsage(db, account.id)).toMatchObject({ available: 45, reserved: 0 });
+    } finally {
+      moderationSpy.mockRestore();
+      adapterSpy.mockRestore();
+      enabledSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 });

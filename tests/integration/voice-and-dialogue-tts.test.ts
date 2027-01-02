@@ -324,4 +324,61 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
       ]);
     }
   });
+
+  it("IT2-06 & IT2-12: auto-links dialogue audioId when pronunciation lexicon rewrites text and respects plan allowedModelCodes", async () => {
+    const { db } = setup;
+    const { plans, mockSubscriptions, universes } = await import("@/db/schema");
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+    await db.transaction(async (tx) => {
+      await grantCredit(tx, account.id, "SUBSCRIPTION", `sub-lex-${account.id}`, 200, null, "mock");
+    });
+    await db.update(universes).set({
+      creativeConfig: {
+        pronunciationLexicon: [{ term: "Kisalora", phonetic: "Kee-sah-loh-rah" }],
+      },
+    }).where(eq(universes.id, project.id));
+
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Lexicon Ep", language: "en" }).returning();
+    const [scene] = await db.insert(scenes).values({ storyId: story!.id, title: "Intro", position: 1 }).returning();
+    const [shot] = await db.insert(shots).values({
+      sceneId: scene!.id,
+      title: "Greeting",
+      action: "Says brand name",
+      durationMs: 6000,
+      position: 1,
+    }).returning();
+    const [line] = await db.insert(dialogueLines).values({
+      storyId: story!.id,
+      shotId: shot!.id,
+      speaker: "Narrator",
+      text: "Welcome to Kisalora today.",
+      spokenLanguage: "en",
+      startMs: 500,
+      endMs: 3500,
+      voiceProfileCode: "Rachel",
+      voiceProfileVersion: 1,
+      revision: 1,
+    }).returning();
+
+    // IT2-06: TTS rewrites "Kisalora" -> "Kee-sah-loh-rah" in quote, yet auto-link MUST still match original dialogueLines.text!
+    const accepted = await generateDialogueAudio(account.id, line!.id, `lex-tts-${randomUUID()}`, {});
+    await processGeneration(db, accepted.jobId);
+    const [linked] = await db.select().from(dialogueLines).where(eq(dialogueLines.id, line!.id));
+    expect(linked?.audioId).toBeTruthy();
+
+    // IT2-12: when plan restricts allowedModelCodes to ["voice-flash"], quoteDialogueAudio picks voice-flash
+    const [sub] = await db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    const [plan] = await db.select().from(plans).where(eq(plans.id, sub!.planId));
+    const prevLimits = plan!.limits;
+    await db.update(plans).set({
+      limits: { ...prevLimits, allowedModelCodes: ["voice-flash"] },
+    }).where(eq(plans.id, plan!.id));
+    try {
+      const restrictedQuote = await quoteDialogueAudio(account.id, line!.id, { quoteOnly: true });
+      expect(restrictedQuote.modelCode).toBe("voice-flash");
+    } finally {
+      await db.update(plans).set({ limits: prevLimits }).where(eq(plans.id, plan!.id));
+    }
+  });
 });

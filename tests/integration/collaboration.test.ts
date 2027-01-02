@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { universeInvitations } from "@/db/schema";
+import { accountBans, universeInvitations, user } from "@/db/schema";
 import { createStory } from "@/modules/story/service";
 import {
   acceptInvitation, createInvitation, listCollaborators, removeCollaborator, revokeInvitation,
@@ -177,5 +177,52 @@ describe("project collaboration", () => {
     await expect(
       createInvitation(owner.account.id, owner.project.id, { email: "limit-10@example.test", role: "reviewer" }, "en"),
     ).rejects.toMatchObject({ status: 429, code: "RATE_LIMITED" });
+  });
+
+  it("IT3-06: allows re-sending pending invite at collaborator cap and rejects accepting invite from banned/deleted owner", async () => {
+    const owner = await fixture(setup.db);
+    await grantPlan(setup.db, owner.account.id, "creator");
+    const alice = await fixture(setup.db);
+    const bob = await fixture(setup.db);
+
+    const { readEffectivePlan } = await import("@/modules/plans/entitlements");
+    const { limits } = await setup.db.transaction((tx) => readEffectivePlan(tx, owner.account.id));
+    expect(limits.collaborators).toBeGreaterThanOrEqual(1);
+
+    // Fill slots up to cap with alice as the last pending invitee
+    for (let i = 0; i < limits.collaborators - 1; i += 1) {
+      await createInvitation(owner.account.id, owner.project.id, {
+        email: `cap-filler-${i}@example.test`, role: "reviewer",
+      }, "en");
+    }
+    await createInvitation(owner.account.id, owner.project.id, {
+      email: alice.account.email, role: "reviewer",
+    }, "en");
+
+    // Different email MUST still hit PLAN_LIMIT_REACHED
+    await expect(
+      createInvitation(owner.account.id, owner.project.id, {
+        email: bob.account.email, role: "reviewer",
+      }, "en"),
+    ).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+
+    // Re-sending to alice MUST succeed and issue a fresh token
+    const resent = await createInvitation(owner.account.id, owner.project.id, {
+      email: alice.account.email, role: "editor",
+    }, "en");
+    const resentToken = extractToken(resent.invitePath);
+
+    // Banning owner blocks accepting invite
+    const [ban] = await setup.db.insert(accountBans).values({
+      userId: owner.account.id,
+      reason: "Test owner ban",
+      expiresAt: null,
+    }).returning({ id: accountBans.id });
+    await expect(acceptInvitation(alice.account.id, resentToken)).rejects.toMatchObject({ status: 404 });
+
+    // Lift ban, soft-delete owner -> STILL blocked
+    await setup.db.delete(accountBans).where(eq(accountBans.id, ban!.id));
+    await setup.db.update(user).set({ deletedAt: new Date() }).where(eq(user.id, owner.account.id));
+    await expect(acceptInvitation(alice.account.id, resentToken)).rejects.toMatchObject({ status: 404 });
   });
 });

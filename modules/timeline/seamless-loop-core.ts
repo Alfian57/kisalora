@@ -19,6 +19,8 @@ export async function probeVideoFile(filePath: string): Promise<VideoProbeResult
     [
       "-v",
       "error",
+      "-protocol_whitelist",
+      "file,pipe",
       "-show_entries",
       "format=duration",
       "-show_entries",

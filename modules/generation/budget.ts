@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import type { Database, Transaction } from "@/db/connect";
-import { aiProviderSpendLedger } from "@/db/schema";
+import { aiProviderSpendLedger, generationJobs, generationQuotes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import {
@@ -106,6 +106,51 @@ export function llmBudgetQuote(
     throw new ApiError(503, "PROVIDER_BUDGET_UNAVAILABLE", "errors.unavailable");
   }
   return cost;
+}
+
+export const DIRECT_LLM_SPEND_FEATURES = [
+  "expand_prompt",
+  "sketch_to_shots",
+  "visual_consistency",
+  "keyframe_qa",
+  "audio_audit",
+] as const;
+
+/**
+ * Counts monthly LLM usage consistently across submitted non-failed/non-cancelled LLM jobs
+ * and reserved/committed direct LLM spend ledger entries (never counting unsubmitted quotes).
+ */
+export async function countMonthlyLlmUsage(
+  tx: Database | Transaction,
+  ownerUserId: string,
+  periodStart: Date,
+): Promise<number> {
+  const [[{ jobCalls }], [{ directCalls }]] = await Promise.all([
+    tx
+      .select({ jobCalls: count() })
+      .from(generationJobs)
+      .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+      .where(
+        and(
+          eq(generationJobs.ownerUserId, ownerUserId),
+          eq(generationQuotes.kind, "llm"),
+          notInArray(generationJobs.status, ["FAILED", "CANCELLED"]),
+          gte(generationJobs.createdAt, periodStart),
+        ),
+      ),
+    tx
+      .select({ directCalls: count() })
+      .from(aiProviderSpendLedger)
+      .where(
+        and(
+          eq(aiProviderSpendLedger.ownerUserId, ownerUserId),
+          inArray(aiProviderSpendLedger.feature, [...DIRECT_LLM_SPEND_FEATURES]),
+          inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+          gte(aiProviderSpendLedger.createdAt, periodStart),
+        ),
+      ),
+  ]);
+  return Number(jobCalls) + Number(directCalls);
 }
 
 /**

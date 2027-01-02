@@ -7,18 +7,21 @@ const dbState = vi.hoisted(() => ({
 }));
 
 vi.mock("@/db/client", () => ({
-  getDatabase: () => ({
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => {
-            if (dbState.shouldThrow) throw new Error("DB down");
-            return dbState.rows;
-          },
-        }),
-      }),
-    }),
-  }),
+  getDatabase: () => {
+    const query = {
+      from: () => query,
+      innerJoin: () => query,
+      leftJoin: () => query,
+      where: () => query,
+      limit: async () => {
+        if (dbState.shouldThrow) throw new Error("DB down");
+        return dbState.rows;
+      },
+    };
+    return {
+      select: () => query,
+    };
+  },
 }));
 
 import { REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
@@ -107,9 +110,18 @@ describe("proxy routing & cookie hardening (TEST-P0-3)", () => {
     const missing = await proxy(new NextRequest("https://kisalora.example/en/creators/hidden-user"));
     expect(missing.status).toBe(404);
 
+    const malformedProject = await proxy(new NextRequest("https://kisalora.example/en/creators/public-user/%E0%A4%A"));
+    expect(malformedProject.status).toBe(404);
+
+    const missingProject = await proxy(new NextRequest("https://kisalora.example/en/creators/public-user/private-project"));
+    expect(missingProject.status).toBe(404);
+
     dbState.rows = [{ id: "c-1" }];
     const visible = await proxy(new NextRequest("https://kisalora.example/en/creators/public-user"));
     expect(visible.status).toBe(200);
+
+    const visibleProject = await proxy(new NextRequest("https://kisalora.example/en/creators/public-user/public-project"));
+    expect(visibleProject.status).toBe(200);
 
     // Fail-open on transient DB error
     dbState.shouldThrow = true;

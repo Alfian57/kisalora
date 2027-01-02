@@ -302,18 +302,33 @@ export async function runMediaPreflightDryRun(
     const effectiveLimits = applyProviderFallbacksToPlanLimits(plan.limits, availability);
     const allowedByPlan = isModelAllowedForPlan(effectiveLimits, reg.code);
 
-    const allRefIds = [
-      ...new Set(
-        [
-          ...input.referenceVersionIds,
-          input.endReferenceId,
-          input.videoReferenceId,
-          input.audioReferenceId,
-        ].filter((id): id is string => Boolean(id)),
-      ),
-    ];
+    const capabilities = catalogEntry?.capabilities ?? reg.capabilities;
+    const minRefs = capabilities.minReferences ?? 0;
+    const maxRefs = capabilities.maxReferences ?? 0;
+    let blockingError: { code: string; status: number } | null = null;
+    let warnings: Awaited<ReturnType<typeof videoPreflight>> = [];
 
-    if (allRefIds.length > 0) {
+    if (
+      input.referenceVersionIds.length < minRefs
+      || input.referenceVersionIds.length > maxRefs
+      || (input.endReferenceId && !capabilities.endFrameParam)
+      || (input.videoReferenceId && !capabilities.requiresVideoInput && !capabilities.supportsVideoReference)
+    ) {
+      return {
+        planCode: plan.code,
+        allowedByPlan,
+        warnings,
+        blockingError: { code: "INVALID_REFERENCE", status: 422 },
+      };
+    }
+
+    const imageRefIds = [
+      ...new Set([
+        ...input.referenceVersionIds,
+        ...(input.endReferenceId ? [input.endReferenceId] : []),
+      ]),
+    ];
+    if (imageRefIds.length > 0) {
       const ownedApproved = await tx
         .select({ id: storedImages.id })
         .from(storedImages)
@@ -321,17 +336,71 @@ export async function runMediaPreflightDryRun(
           and(
             eq(storedImages.universeId, project.id),
             eq(storedImages.ownerUserId, project.ownerUserId),
-            inArray(storedImages.id, allRefIds),
+            eq(storedImages.assetType, "image"),
+            inArray(storedImages.id, imageRefIds),
             isNotNull(storedImages.readyAt),
             isNotNull(storedImages.approvedAt),
             isNull(storedImages.archivedAt),
           ),
         );
-      if (ownedApproved.length !== allRefIds.length) {
+      if (ownedApproved.length !== imageRefIds.length) {
         return {
           planCode: plan.code,
           allowedByPlan,
-          warnings: [] as Awaited<ReturnType<typeof videoPreflight>>,
+          warnings,
+          blockingError: { code: "INVALID_REFERENCE", status: 422 },
+        };
+      }
+    }
+    if (input.videoReferenceId) {
+      const [foundVideo] = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            eq(storedImages.id, input.videoReferenceId),
+            eq(storedImages.universeId, project.id),
+            eq(storedImages.ownerUserId, project.ownerUserId),
+            eq(storedImages.assetType, "video"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!foundVideo) {
+        return {
+          planCode: plan.code,
+          allowedByPlan,
+          warnings,
+          blockingError: { code: "INVALID_REFERENCE", status: 422 },
+        };
+      }
+    }
+    if (input.audioReferenceId) {
+      const requireApprovedAudio = reg.code !== "video-lipsync" && reg.kind !== "audio";
+      const allowVideoAsAudio = reg.code === "audio-isolation";
+      const [foundAudio] = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            eq(storedImages.id, input.audioReferenceId),
+            eq(storedImages.universeId, project.id),
+            eq(storedImages.ownerUserId, project.ownerUserId),
+            allowVideoAsAudio
+              ? inArray(storedImages.assetType, ["audio", "video"])
+              : eq(storedImages.assetType, "audio"),
+            isNotNull(storedImages.readyAt),
+            ...(requireApprovedAudio ? [isNotNull(storedImages.approvedAt)] : []),
+            isNull(storedImages.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!foundAudio) {
+        return {
+          planCode: plan.code,
+          allowedByPlan,
+          warnings,
           blockingError: { code: "INVALID_REFERENCE", status: 422 },
         };
       }
@@ -341,8 +410,6 @@ export async function runMediaPreflightDryRun(
       ? await shotContinuity(tx, project.ownerUserId, project.id, input.shotId, effectiveLimits.advancedContinuity)
       : null;
 
-    let blockingError: { code: string; status: number } | null = null;
-    let warnings: Awaited<ReturnType<typeof videoPreflight>> = [];
     try {
       warnings = await videoPreflight(tx, {
         ownerId: project.ownerUserId,

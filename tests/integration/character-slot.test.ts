@@ -106,4 +106,21 @@ describe("character slot generation model selection, idempotency, and authorizat
       .where(and(eq(creditReservations.ownerUserId, owner.id), eq(creditReservations.jobId, first.jobId)));
     expect(reservations).toHaveLength(1);
   });
+
+  it("IT2-11: auto-acknowledges soft preflight warnings (e.g. fantasy scar/bloody keywords) in generateCharacterReferenceSlot", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    const char = await createCharacter(owner.id, project.id, {
+      name: "Varek",
+      identity: "Mercenary knight",
+      appearance: "Long scar across cheek carrying a bloody sword after battle",
+      imageId: null,
+    });
+
+    const job = await generateCharacterReferenceSlot(setup.db, owner.id, {
+      versionId: char.versionId,
+      slot: "masterSheet",
+      idempotencyKey: randomUUID(),
+    });
+    expect(job.status).toBe("QUEUED");
+  });
 });

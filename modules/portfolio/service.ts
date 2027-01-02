@@ -734,12 +734,14 @@ export async function readPublicPortfolioMedia(creatorSlug: string, entrySlug: s
     })
     .from(portfolioEntries)
     .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+    .innerJoin(user, eq(user.id, creatorProfiles.ownerUserId))
     .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
     .where(and(
       eq(creatorProfiles.slug, normalizedCreator),
       eq(creatorProfiles.isPublic, true),
       eq(portfolioEntries.slug, normalizedEntry),
       eq(portfolioEntries.published, true),
+      isNull(user.deletedAt),
       isNull(universes.deletedAt),
       isNull(universes.archivedAt),
       notActivelyBanned(creatorProfiles.ownerUserId),
@@ -778,9 +780,11 @@ export async function readPublicPortfolioMedia(creatorSlug: string, entrySlug: s
 async function visibleProfile(slug: string) {
   const normalizedSlug = slug.trim().toLowerCase();
   const [profile] = await getDatabase().select({ id: creatorProfiles.id, ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
+    .innerJoin(user, eq(user.id, creatorProfiles.ownerUserId))
     .where(and(
       eq(creatorProfiles.slug, normalizedSlug),
       eq(creatorProfiles.isPublic, true),
+      isNull(user.deletedAt),
       notActivelyBanned(creatorProfiles.ownerUserId),
     )).limit(1);
   if (!profile) throw unavailable();
@@ -952,6 +956,7 @@ export async function listPublishedPortfolios({
   const where = and(
     eq(portfolioEntries.published, true),
     eq(creatorProfiles.isPublic, true),
+    isNull(user.deletedAt),
     isNull(universes.deletedAt),
     isNull(universes.archivedAt),
     notActivelyBanned(creatorProfiles.ownerUserId),
@@ -967,6 +972,7 @@ export async function listPublishedPortfolios({
   const [{ total }] = await db.select({ total: count() })
     .from(portfolioEntries)
     .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+    .innerJoin(user, eq(user.id, creatorProfiles.ownerUserId))
     .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
     .where(where);
 
@@ -995,7 +1001,7 @@ export async function listPublishedPortfolios({
     })
       .from(portfolioEntries)
       .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
-      .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
+      .innerJoin(user, eq(user.id, creatorProfiles.ownerUserId))
       .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
       .where(where)
       .orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt), desc(portfolioEntries.id))

@@ -7,7 +7,7 @@ import type { Database } from "@/db/connect";
 import type { ProviderCredentialMetadata, ProviderCredentialType } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { cacheDeleteRaw, cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
-import { isRedisBackendActive, getRedisClient } from "@/lib/cache/redis";
+import { isRedisBackendActive, getCacheConfigSafe, runRedisCommand } from "@/lib/cache/redis";
 import { buildCacheKey } from "@/lib/cache/tags";
 import {
   decryptSecret,
@@ -48,31 +48,23 @@ function vertexTokenPurpose(cacheKey: string): string {
 }
 
 function vertexMetaHashKey(): string {
-  const prefix = process.env.REDIS_KEY_PREFIX?.trim() || "kisalora:v1";
-  return buildCacheKey(prefix, "secret", "vertex-meta");
+  return buildCacheKey(getCacheConfigSafe().keyPrefix, "secret", "vertex-meta");
 }
 
 async function readRemoteVertexEpoch(): Promise<string | null> {
   if (!isRedisBackendActive()) return null;
-  const client = await getRedisClient();
-  if (!client) return null;
-  try {
-    const [val] = await client.hmget(vertexMetaHashKey(), VERTEX_TOKEN_EPOCH_KEY);
-    return val ?? null;
-  } catch {
-    return null;
-  }
+  const val = await runRedisCommand(async (client) => {
+    const [epoch] = await client.hmget(vertexMetaHashKey(), VERTEX_TOKEN_EPOCH_KEY);
+    return epoch ?? null;
+  });
+  return val ?? null;
 }
 
 async function bumpRemoteVertexEpoch(): Promise<void> {
   if (!isRedisBackendActive()) return;
-  const client = await getRedisClient();
-  if (!client) return;
-  try {
+  await runRedisCommand(async (client) => {
     await client.hincrby(vertexMetaHashKey(), VERTEX_TOKEN_EPOCH_KEY, 1);
-  } catch {
-    // fail-open
-  }
+  });
 }
 
 export async function invalidateVertexTokenCacheAsync(keyId?: string | null): Promise<void> {

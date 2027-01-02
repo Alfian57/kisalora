@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { Transaction } from "@/db/connect";
-import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   billingReviews,
@@ -33,7 +33,7 @@ import { computeInheritedSceneState } from "@/modules/story/continuity-bridge";
 import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
-import { llmBudgetQuote } from "./budget";
+import { countMonthlyLlmUsage, llmBudgetQuote } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
 import { DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY, resolveAvailableModel } from "./provider-availability";
 import { submitJob } from "./service";
@@ -139,16 +139,7 @@ export async function quoteGeneratedScene(
     enforceCount(usedScenes, limits.scenes);
 
     const periodDate = resolveCurrentMonthlyWindow(periodStart, now).start;
-    const [{ usedLlm }] = await tx
-      .select({ usedLlm: count() })
-      .from(generationJobs).innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
-      .where(
-        and(
-          eq(generationQuotes.ownerUserId, ownerId),
-          eq(generationQuotes.kind, "llm"),
-          gte(generationQuotes.createdAt, periodDate),
-        ),
-      );
+    const usedLlm = await countMonthlyLlmUsage(tx, ownerId, periodDate);
     if (usedLlm >= limits.monthlyLlmCalls) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }

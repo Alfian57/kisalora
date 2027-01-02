@@ -12,7 +12,7 @@ import {
 import { DODO_RECONCILIATION_SETTING_KEY, reconcileCheckoutIntent, reconcileDodoBilling } from "@/modules/billing/reconciliation";
 import {
   cancelProviderCheckout, cancelScheduledPlanChange, changeSubscription,
-  createProviderCheckout, processDodoWebhook, reactivateSubscription,
+  createProviderCheckout, fulfillVerifiedDodoPaymentTx, processDodoWebhook, reactivateSubscription,
 } from "@/modules/billing/service";
 import { fixture, startTestDatabase } from "./database";
 import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
@@ -614,5 +614,127 @@ describe("Dodo reconciliation, lifecycle actions, and new route security guards"
     const [{ total }] = await setup.db.select({ total: count() }).from(checkoutIntents)
       .where(and(eq(checkoutIntents.id, ownerIntentId), eq(checkoutIntents.status, "PENDING")));
     expect(total).toBe(1);
+  });
+
+  it("IT1-03: serializes concurrent fulfillVerifiedDodoPaymentTx calls for top-up and 1-cycle-voucher subscription", async () => {
+    const topupUser = await fixture(setup.db);
+    const topupIntentId = randomUUID();
+    const topupSessionId = `cks_it103_topup_${topupIntentId}`;
+    const topupPaymentId = `pay_it103_topup_${topupIntentId}`;
+
+    await setup.db.insert(checkoutIntents).values({
+      id: topupIntentId,
+      ownerUserId: topupUser.account.id,
+      key: `test:it103-topup:${topupIntentId}`,
+      kind: "topup",
+      code: "small",
+      priceCents: 999,
+      originalPriceCents: 999,
+      discountCents: 0,
+      currency: "USD",
+      credits: 500,
+      paymentMode: "test",
+      providerSessionId: topupSessionId,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+
+    const topupPayload = {
+      payment_id: topupPaymentId,
+      checkout_session_id: topupSessionId,
+      currency: "USD" as const,
+      total_amount: 999,
+      tax: 0,
+      metadata: { kisalora_intent_id: topupIntentId },
+      product_cart: [{ product_id: "topup-small-test", quantity: 1 }],
+    };
+    const topupResolved = {
+      kind: "fulfill" as const,
+      productId: "topup-small-test",
+      subscriptionId: null,
+      providerCustomerId: "cus_it103_topup",
+      remoteSubscription: null,
+    };
+
+    const topupResults = await Promise.all([
+      setup.db.transaction((tx) => fulfillVerifiedDodoPaymentTx(tx, "test", topupPayload, topupResolved, null)),
+      setup.db.transaction((tx) => fulfillVerifiedDodoPaymentTx(tx, "test", topupPayload, topupResolved, null)),
+    ]);
+    expect(topupResults.filter((r) => !r.duplicate)).toHaveLength(1);
+    expect(topupResults.filter((r) => r.duplicate)).toHaveLength(1);
+    expect(await setup.db.select().from(creditGrants).where(eq(creditGrants.providerPaymentId, topupPaymentId))).toHaveLength(1);
+    expect(await setup.db.select().from(billingReviews).where(eq(billingReviews.providerPaymentId, topupPaymentId))).toHaveLength(0);
+
+    // 1-cycle-voucher-discounted subscription
+    const subUser = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const [oneCycleVoucher] = await setup.db.insert(vouchers).values({
+      code: `ONE${randomUUID().slice(0, 6).toUpperCase()}`,
+      name: "One Cycle Promo",
+      discountType: "percentage",
+      percentBps: 2000,
+      recurringCycles: 1,
+      dodoDiscountCode: "DODO_ONE_CYC",
+      active: true,
+    }).returning();
+    const subIntentId = randomUUID();
+    const subSessionId = `cks_it103_sub_${subIntentId}`;
+    const subPaymentId = `pay_it103_sub_${subIntentId}`;
+    const subId = `sub_it103_${subIntentId}`;
+    const discountedPrice = Math.round(1299 * 0.8);
+
+    await setup.db.insert(checkoutIntents).values({
+      id: subIntentId,
+      ownerUserId: subUser.account.id,
+      key: `test:it103-sub:${subIntentId}`,
+      kind: "subscription",
+      code: "starter",
+      billingInterval: "month",
+      planId: starter!.id,
+      priceCents: discountedPrice,
+      originalPriceCents: 1299,
+      discountCents: 1299 - discountedPrice,
+      voucherId: oneCycleVoucher!.id,
+      voucherCode: oneCycleVoucher!.code,
+      currency: "USD",
+      credits: 450,
+      paymentMode: "test",
+      providerSessionId: subSessionId,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+
+    const subPayload = {
+      payment_id: subPaymentId,
+      checkout_session_id: subSessionId,
+      currency: "USD" as const,
+      total_amount: discountedPrice,
+      tax: 0,
+      metadata: { kisalora_intent_id: subIntentId },
+      product_cart: null,
+      subscription_ids: [subId],
+      service_periods: [{
+        subscription_id: subId,
+        starts_at: "2026-07-01T00:00:00.000Z",
+        ends_at: "2026-08-01T00:00:00.000Z",
+        proration_factor: "1.0",
+      }],
+    };
+    const subResolved = {
+      kind: "fulfill" as const,
+      productId: "subscription-starter-test",
+      subscriptionId: subId,
+      providerCustomerId: "cus_it103_sub",
+      remoteSubscription: null,
+    };
+
+    const subResults = await Promise.all([
+      setup.db.transaction((tx) => fulfillVerifiedDodoPaymentTx(tx, "test", subPayload, subResolved, null)),
+      setup.db.transaction((tx) => fulfillVerifiedDodoPaymentTx(tx, "test", subPayload, subResolved, null)),
+    ]);
+    expect(subResults.filter((r) => !r.duplicate)).toHaveLength(1);
+    expect(subResults.filter((r) => r.duplicate)).toHaveLength(1);
+    expect(await setup.db.select().from(creditGrants).where(eq(creditGrants.providerPaymentId, subPaymentId))).toHaveLength(1);
+    expect(await setup.db.select().from(billingReviews).where(eq(billingReviews.providerPaymentId, subPaymentId))).toHaveLength(0);
   });
 });

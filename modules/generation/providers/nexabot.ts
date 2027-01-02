@@ -1013,9 +1013,9 @@ export const nexabotMediaAdapter: MediaProviderAdapter = {
         throw new ProviderApiError({
           provider: "nexabot",
           message: poll.error || `NexaBot job ${requestId} failed.`,
-          status: 502,
+          status: 422,
           code: "NEXABOT_JOB_FAILED",
-          category: "PROVIDER_OUTAGE",
+          category: "BAD_REQUEST",
           shouldFailover: false,
         });
       }

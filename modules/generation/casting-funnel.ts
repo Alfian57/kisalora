@@ -1,11 +1,9 @@
 import "server-only";
-import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
-  generationQuotes,
   stories,
   storedImages,
   universes,
@@ -16,6 +14,7 @@ import { ORGANIC_REALISM_DIRECTIVE } from "@/modules/ai/model-prompt-skills";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
@@ -452,30 +451,8 @@ export async function translateStoryboardSketchToShots(
   });
 
   const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
-  const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-    db
-      .select({ quoteLlm: count() })
-      .from(generationQuotes)
-      .where(
-        and(
-          eq(generationQuotes.ownerUserId, story.ownerUserId),
-          eq(generationQuotes.kind, "llm"),
-          gte(generationQuotes.createdAt, periodStart),
-        ),
-      ),
-    db
-      .select({ directLlm: count() })
-      .from(aiProviderSpendLedger)
-      .where(
-        and(
-          eq(aiProviderSpendLedger.ownerUserId, story.ownerUserId),
-          inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
-          inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-          gte(aiProviderSpendLedger.createdAt, periodStart),
-        ),
-      ),
-  ]);
-  if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+  const usedLlm = await countMonthlyLlmUsage(db, story.ownerUserId, periodStart);
+  if (usedLlm >= effective.limits.monthlyLlmCalls) {
     throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
   }
 

@@ -28,6 +28,7 @@ import {
 import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
 import { castIds } from "@/modules/story/production";
 import { isNarrator } from "@/modules/story/video-guardrails";
@@ -693,12 +694,14 @@ export async function quoteDialogueAudio(
     throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
   }
 
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
   const preferredTtsCodes = resolvedLanguage === "id"
     ? (["voice-id", "voice-flash", "voice-v3", "voice-en", "voice-nexabot"] as const)
     : (["voice-en", "voice-flash", "voice-v3", "voice-id", "voice-nexabot"] as const);
   const resolvedTts = await resolveAvailableModel(db, {
     kind: "audio",
     preferredCodes: preferredTtsCodes,
+    allowedModelCodes: effective.limits.allowedModelCodes,
     predicate: (m) =>
       m.capabilities.operation === "tts" || m.capabilities.operation === "nexabot_voice",
   });

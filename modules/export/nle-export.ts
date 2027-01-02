@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api-error";
 import { createScratchSubdir, materializeAsset } from "@/modules/asset/storage";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { audioFilter, seconds } from "@/modules/render/filters";
-import { durationMs as totalDurationMs, type Clip } from "@/modules/timeline/composition";
+import { durationMs as totalDurationMs, sourceSpanMs, type Clip } from "@/modules/timeline/composition";
 import { readTimeline } from "@/modules/timeline/service";
 import { captionClipsToSrt } from "@/modules/timeline/srt";
 import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
@@ -63,7 +63,7 @@ async function mixStemWav(
     const inputIdx = idx + 1;
     const src = filePathByAssetId.get(clip.assetId!)!;
     const track = tracksById.get(clip.trackId) ?? { gain: 1, muted: false };
-    args.push("-ss", seconds(clip.sourceMs), "-t", seconds(Math.ceil(clip.durationMs * clip.speed)), "-i", src.path);
+    args.push("-protocol_whitelist", "file,pipe", "-ss", seconds(clip.sourceMs), "-t", seconds(sourceSpanMs(clip)), "-i", src.path);
     filters.push(
       audioFilter(
         clip,

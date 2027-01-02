@@ -25,6 +25,7 @@ import {
   findExistingIdempotentJob,
 } from "./character-slot";
 import { buildAndPersistReferenceCollage } from "./collage-builder";
+import { cleanupDerivedImageAsset } from "./pixel-tools";
 import { getModelRegistryEntry, planVideoBeatSegments } from "./model-registry";
 import {
   DEFAULT_MASK_INPAINT_PRIORITY,
@@ -128,6 +129,23 @@ export async function queueShotMultiTakeOrChunk(
     effectiveRefs = effectiveRefs.filter((id) => validSet.has(id));
   }
 
+  const autoChunkFullKey = input.mode === "auto_chunk"
+    ? buildScopedIdempotencyKey("autochunk", [shotId, modelCode, 0, idempotencyKey])
+    : null;
+  if (autoChunkFullKey) {
+    const existing = await findExistingIdempotentJob(db, ownerId, autoChunkFullKey);
+    if (existing) {
+      const plan = planVideoBeatSegments(row.shot.durationMs, reg.capabilities);
+      const segments = plan.segmentsSeconds.length > 0 ? plan.segmentsSeconds : [4];
+      return {
+        mode: "auto_chunk" as const,
+        segmentsSeconds: segments,
+        collageAssetId: null,
+        queued: [{ takeIndex: 0, jobId: existing.jobId, status: existing.status, creditsReserved: existing.creditsReserved }],
+      };
+    }
+  }
+
   // Zero-credit Smart Collage Packing when user opts in or exceeds model maxReferences
   let collageAssetId: string | null = null;
   const maxRefs = reg.capabilities.maxReferences ?? 1;
@@ -142,6 +160,11 @@ export async function queueShotMultiTakeOrChunk(
     effectiveRefs = effectiveRefs.slice(0, maxRefs);
   }
 
+  const cleanupCollageIfUnused = async () => {
+    if (!collageAssetId) return;
+    await cleanupDerivedImageAsset(db, ownerId, row.story.universeId, collageAssetId).catch(() => undefined);
+  };
+
   const videoReferenceIds =
     reg.capabilities.supportsVideoReference
       ? [...new Set([...(input.videoReferenceIds ?? []), ...(row.shot.production.videoReferenceIds ?? [])])].slice(0, 2)
@@ -154,56 +177,52 @@ export async function queueShotMultiTakeOrChunk(
     const plan = planVideoBeatSegments(row.shot.durationMs, reg.capabilities);
     const segments = plan.segmentsSeconds.length > 0 ? plan.segmentsSeconds : [4];
     const firstDur = segments[0]!;
-    const fullKey = buildScopedIdempotencyKey("autochunk", [shotId, modelCode, 0, idempotencyKey]);
-    const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
-    if (existing) {
+    const fullKey = autoChunkFullKey!;
+
+    try {
+      const quote = await createQuote(db, ownerId, {
+        universeId: row.story.universeId,
+        shotId,
+        modelCode,
+        kind: "video",
+        referenceSelection: effectiveRefs.length ? "manual" : "auto",
+        referenceVersionIds: effectiveRefs,
+        providerProcessingAccepted: input.providerProcessingAccepted,
+        parameters: {
+          feature: "shot",
+          storyId: row.story.id,
+          sceneId: row.scene.id,
+          durationSeconds: firstDur,
+          aspectRatio: "16:9",
+          generateAudio: Boolean(input.generateAudio && reg.capabilities.supportsNativeAudio),
+          contactShotLead,
+          ...(videoReferenceIds.length ? { videoReferenceIds } : {}),
+          ...(collageAssetId ? { collageMode: true } : {}),
+          autoChunkPlan: {
+            segmentsSeconds: segments,
+            currentIndex: 0,
+            shotId,
+          },
+          prompt: `${basePrompt} [Beat 1/${segments.length}, ${firstDur}s]`.slice(0, 2000),
+          title: `${row.shot.title} · Beat 1/${segments.length}`.slice(0, 120),
+        },
+      });
+      const job = await submitJob(
+        db,
+        ownerId,
+        { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
+        fullKey,
+      );
       return {
         mode: "auto_chunk" as const,
         segmentsSeconds: segments,
         collageAssetId,
-        queued: [{ takeIndex: 0, jobId: existing.jobId, status: existing.status, creditsReserved: existing.creditsReserved }],
+        queued: [{ takeIndex: 0, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved }],
       };
+    } catch (error) {
+      await cleanupCollageIfUnused();
+      throw error;
     }
-
-    const quote = await createQuote(db, ownerId, {
-      universeId: row.story.universeId,
-      shotId,
-      modelCode,
-      kind: "video",
-      referenceSelection: effectiveRefs.length ? "manual" : "auto",
-      referenceVersionIds: effectiveRefs,
-      providerProcessingAccepted: input.providerProcessingAccepted,
-      parameters: {
-        feature: "shot",
-        storyId: row.story.id,
-        sceneId: row.scene.id,
-        durationSeconds: firstDur,
-        aspectRatio: "16:9",
-        generateAudio: Boolean(input.generateAudio && reg.capabilities.supportsNativeAudio),
-        contactShotLead,
-        ...(videoReferenceIds.length ? { videoReferenceIds } : {}),
-        ...(collageAssetId ? { collageMode: true } : {}),
-        autoChunkPlan: {
-          segmentsSeconds: segments,
-          currentIndex: 0,
-          shotId,
-        },
-        prompt: `${basePrompt} [Beat 1/${segments.length}, ${firstDur}s]`.slice(0, 2000),
-        title: `${row.shot.title} · Beat 1/${segments.length}`.slice(0, 120),
-      },
-    });
-    const job = await submitJob(
-      db,
-      ownerId,
-      { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-      fullKey,
-    );
-    return {
-      mode: "auto_chunk" as const,
-      segmentsSeconds: segments,
-      collageAssetId,
-      queued: [{ takeIndex: 0, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved }],
-    };
   }
 
   // Multi-Take Batch (2-3 parallel takes with distinct seeds)
@@ -286,6 +305,11 @@ export async function queueShotMultiTakeOrChunk(
         break;
       }
     }
+  }
+
+  if (queued.length === 0 && collageAssetId) {
+    await cleanupCollageIfUnused();
+    collageAssetId = null;
   }
 
   return {

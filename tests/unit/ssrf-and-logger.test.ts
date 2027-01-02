@@ -21,13 +21,30 @@ describe("SSRF DNS & IP Guard", () => {
       "::ffff:127.0.0.1",
       "::ffff:169.254.169.254",
       "::ffff:7f00:0001",
+      "0:0:0:0:0:ffff:127.0.0.1",
+      "0:0:0:0:0:ffff:169.254.169.254",
+      "0:0:0:0:0:0:0:1",
+      "0:0:0:0:0:0:0:0",
+      "::127.0.0.1",
+      "::ffff:0:127.0.0.1",
       "64:ff9b::10.0.0.1",
+      "0064:ff9b::10.0.0.1",
+      "64:ff9b:1::10.0.0.1",
+      "2001:0000::1",
+      "2001:0db8::1",
     ];
     for (const ip of blocked) {
       expect(isPrivateOrReservedIp(ip), `Expected ${ip} to be blocked`).toBe(true);
     }
 
-    const allowed = ["34.120.1.5", "1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"];
+    const allowed = [
+      "34.120.1.5",
+      "1.1.1.1",
+      "8.8.8.8",
+      "2606:4700:4700::1111",
+      "::ffff:8.8.8.8",
+      "0:0:0:0:0:ffff:8.8.8.8",
+    ];
     for (const ip of allowed) {
       expect(isPrivateOrReservedIp(ip), `Expected ${ip} to be public`).toBe(false);
     }

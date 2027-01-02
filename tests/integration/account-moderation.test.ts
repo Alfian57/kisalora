@@ -3,7 +3,19 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "better-auth/crypto";
 import type { Database } from "@/db/connect";
-import { account, accountBans, accountBanAppeals, auditLogs, user } from "@/db/schema";
+import {
+  account,
+  accountBans,
+  accountBanAppeals,
+  auditLogs,
+  billingReviews,
+  mockSubscriptions,
+  plans,
+  renderJobs,
+  storedImages,
+  universes,
+  user,
+} from "@/db/schema";
 import { startTestDatabase } from "./database";
 import { jsonRequest, stubTestOrigin, TEST_APP_ORIGIN } from "./http-harness";
 
@@ -26,6 +38,7 @@ import { getRegistrationPolicy, isDisposableEmail } from "@/modules/account/regi
 import { changeAccountBan, getActiveAccountBan, listAdminBanAppeals, reviewBanAppeal, submitBanAppeal } from "@/modules/account/moderation";
 import { authenticateMcpBearer, createMcpToken } from "@/modules/mcp/tokens";
 import { listAdminAccounts } from "@/modules/admin/operations";
+import { emptyComposition } from "@/modules/timeline/composition";
 import { POST as banRoute } from "@/app/api/v1/admin/accounts/[id]/ban/route";
 import { POST as appealRoute } from "@/app/api/v1/account/ban-appeal/route";
 import { PATCH as reviewRoute } from "@/app/api/v1/admin/accounts/appeals/[appealId]/route";
@@ -172,5 +185,100 @@ describe("account moderation and registration policy", () => {
     expect(allowed.status).toBe(200);
     const logs = await setup.db.select().from(auditLogs).where(eq(auditLogs.action, "account.registration_policy.updated"));
     expect(logs).toHaveLength(3);
+  });
+
+  it("IT1-09: skips inactive-mode remote subscriptions on permanent ban and releases queued render storage placeholder", async () => {
+    const [target] = await setup.db
+      .insert(user)
+      .values({
+        name: "Ban Cleanup User",
+        email: `ban-cleanup-${randomUUID()}@example.test`,
+        role: "user",
+        emailVerified: true,
+      })
+      .returning();
+    const [proj] = await setup.db
+      .insert(universes)
+      .values({
+        ownerUserId: target!.id,
+        name: "Ban Cleanup Universe",
+        projectLanguage: "en",
+      })
+      .returning();
+    const [starter] = await setup.db
+      .select()
+      .from(plans)
+      .where(eq(plans.code, "starter"))
+      .limit(1);
+
+    const subId = `sub_old_test_${randomUUID().slice(0, 12)}`;
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: target!.id,
+      planId: starter!.id,
+      billingInterval: "month",
+      paymentMode: "test",
+      periodStart: new Date(Date.now() - 86_400_000),
+      periodEnd: new Date(Date.now() + 29 * 86_400_000),
+      providerSubscriptionId: subId,
+      providerStatus: "active",
+      cancelAtPeriodEnd: false,
+    });
+
+    const [placeholder] = await setup.db
+      .insert(storedImages)
+      .values({
+        ownerUserId: target!.id,
+        universeId: proj!.id,
+        assetType: "video",
+        renderSource: "render",
+        bytes: 50_000_000,
+      })
+      .returning();
+    const [job] = await setup.db
+      .insert(renderJobs)
+      .values({
+        ownerUserId: target!.id,
+        universeId: proj!.id,
+        outputAssetId: placeholder!.id,
+        idempotencyKey: `ban-render-${randomUUID()}`,
+        status: "QUEUED",
+        manifest: {
+          schemaVersion: 2,
+          storyId: randomUUID(),
+          revision: 1,
+          width: 1280,
+          height: 720,
+          durationMs: 3000,
+          range: { startMs: 0, endMs: 3000 },
+          composition: emptyComposition(),
+        },
+      })
+      .returning();
+
+    const prevMode = process.env.PAYMENT_PROVIDER_MODE;
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+    try {
+      await changeAccountBan(admin.id, target!.id, {
+        action: "ban",
+        durationDays: null,
+        reason: "Permanent ban cleanup verification",
+      });
+    } finally {
+      if (prevMode === undefined) vi.unstubAllEnvs();
+      else vi.stubEnv("PAYMENT_PROVIDER_MODE", prevMode);
+    }
+
+    const reviews = await setup.db
+      .select()
+      .from(billingReviews)
+      .where(eq(billingReviews.ownerUserId, target!.id));
+    expect(reviews).toHaveLength(0);
+
+    const [jobAfter] = await setup.db.select().from(renderJobs).where(eq(renderJobs.id, job!.id));
+    expect(jobAfter?.status).toBe("FAILED");
+    expect(jobAfter?.errorCode).toBe("ACCOUNT_BANNED");
+
+    const [assetAfter] = await setup.db.select().from(storedImages).where(eq(storedImages.id, placeholder!.id));
+    expect(assetAfter?.bytes).toBe(1);
   });
 });

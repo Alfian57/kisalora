@@ -1,8 +1,11 @@
-import { access } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { access, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { auditLogs, mockSubscriptions, plans, user } from "@/db/schema";
+import {
+  auditLogs, mockSubscriptions, plans, shots, storedImages, user, worldRecords, worldRecordVersions,
+} from "@/db/schema";
 import { listAssets } from "@/modules/asset/service";
 import { assetFiles } from "@/modules/asset/storage";
 import { createCharacter, listReferences } from "@/modules/story/references";
@@ -394,5 +397,134 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
       production: firstShot.production,
     });
     expect(updated.id).toBe(firstShot.id);
+  });
+
+  it("IT3-07: preserves shots.visualPrompt, tailFrameAssetId, storedImages.audioCategory, and remaps mechanicsVideoId across template snapshot & apply", async () => {
+    const { account: owner } = await fixture(setup.db);
+    await grantStarter(owner.id);
+
+    const source = await createUniverse(owner.id, {
+      name: "IT3 Template Fidelity Source",
+      description: "Verifies full field fidelity",
+      genre: "Fantasy",
+      projectLanguage: "en",
+      template: "verdant",
+    });
+    const sourceStories = await listStories(owner.id, source.id);
+    const sourceBoard = await readStoryboard(owner.id, sourceStories[0]!.id);
+    const sourceShot = sourceBoard.scenes[0]!.shots[0]!;
+
+    // Seed an audio SFX asset and a video asset on disk
+    const sfxBytes = Buffer.from("ID3dummy-sfx-payload");
+    const [sfxAsset] = await setup.db.insert(storedImages).values({
+      ownerUserId: owner.id,
+      universeId: source.id,
+      assetType: "audio",
+      audioCategory: "sfx",
+      originalName: "forest-wind.mp3",
+      title: "Forest Wind SFX",
+      mime: "audio/mpeg",
+      bytes: sfxBytes.length,
+      sha256: randomUUID().replaceAll("-", "").padEnd(64, "b").slice(0, 64),
+      durationMs: 2500,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    }).returning();
+    const sfxPaths = await assetFiles(owner.id, source.id, "audio", sfxAsset!.id, true);
+    await writeFile(sfxPaths.original, sfxBytes);
+
+    const videoBytes = Buffer.from("fake-mp4-video-payload");
+    const [vidAsset] = await setup.db.insert(storedImages).values({
+      ownerUserId: owner.id,
+      universeId: source.id,
+      assetType: "video",
+      originalName: "mechanics-demo.mp4",
+      title: "Mechanics Demo",
+      mime: "video/mp4",
+      bytes: videoBytes.length,
+      sha256: randomUUID().replaceAll("-", "").padEnd(64, "c").slice(0, 64),
+      width: 320,
+      height: 180,
+      durationMs: 3000,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    }).returning();
+    const vidPaths = await assetFiles(owner.id, source.id, "video", vidAsset!.id, true);
+    await writeFile(vidPaths.original, videoBytes);
+
+    const existingImages = await listAssets(owner.id, source.id);
+    const sourceTailImg = existingImages.find((a) => a.assetType === "image")!;
+
+    await setup.db.update(shots).set({
+      visualPrompt: "Golden mist weaving through ancient emerald oaks, 35mm anamorphic.",
+      tailFrameAssetId: sourceTailImg.id,
+    }).where(eq(shots.id, sourceShot.id));
+
+    const [worldRec] = await setup.db.insert(worldRecords).values({
+      universeId: source.id,
+      kind: "system",
+      activeVersion: 1,
+    }).returning();
+    await setup.db.insert(worldRecordVersions).values({
+      recordId: worldRec!.id,
+      version: 1,
+      title: "Wind Loom",
+      description: "Ancient kinetic mechanism",
+      details: { mechanicsVideoId: vidAsset!.id },
+      approvedAt: new Date(),
+    });
+
+    const tpl = await saveUniverseAsTemplate(owner.id, {
+      universeId: source.id,
+      name: "Fidelity Template",
+      description: "Tests visualPrompt, tailFrameAssetId, audioCategory, mechanicsVideoId",
+      genre: "Fantasy",
+      category: "series",
+      includeMedia: true,
+    });
+
+    const cloned = await createUniverse(owner.id, {
+      name: "Fidelity Clone",
+      description: "",
+      genre: "Fantasy",
+      projectLanguage: "en",
+      template: "blank",
+      templateId: tpl.id,
+    });
+
+    const clonedAssets = await listAssets(owner.id, cloned.id);
+    const clonedSfx = clonedAssets.find((a) => a.title === "Forest Wind SFX");
+    const clonedVid = clonedAssets.find((a) => a.title === "Mechanics Demo");
+    expect(clonedSfx).toBeDefined();
+    const [clonedSfxRow] = await setup.db
+      .select({ audioCategory: storedImages.audioCategory })
+      .from(storedImages)
+      .where(eq(storedImages.id, clonedSfx!.id));
+    expect(clonedSfxRow?.audioCategory).toBe("sfx");
+    expect(clonedVid).toBeDefined();
+    expect(clonedVid?.id).not.toBe(vidAsset!.id);
+
+    const clonedStories = await listStories(owner.id, cloned.id);
+    const clonedBoard = await readStoryboard(owner.id, clonedStories[0]!.id);
+    const clonedShot = clonedBoard.scenes[0]!.shots[0]!;
+    const [clonedShotRow] = await setup.db.select({
+      visualPrompt: shots.visualPrompt,
+      tailFrameAssetId: shots.tailFrameAssetId,
+    }).from(shots).where(eq(shots.id, clonedShot.id));
+    expect(clonedShotRow?.visualPrompt).toBe("Golden mist weaving through ancient emerald oaks, 35mm anamorphic.");
+    expect(clonedShotRow?.tailFrameAssetId).toBeTruthy();
+    expect(clonedShotRow?.tailFrameAssetId).not.toBe(sourceTailImg.id);
+
+    const [clonedWorldVer] = await setup.db.select({ details: worldRecordVersions.details })
+      .from(worldRecordVersions)
+      .innerJoin(worldRecords, eq(worldRecords.id, worldRecordVersions.recordId))
+      .where(eq(worldRecords.universeId, cloned.id));
+    const clonedMechVideos = await setup.db.select({ details: worldRecordVersions.details })
+      .from(worldRecordVersions)
+      .innerJoin(worldRecords, eq(worldRecords.id, worldRecordVersions.recordId))
+      .where(eq(worldRecords.universeId, cloned.id));
+    expect(clonedWorldVer).toBeDefined();
+    expect(clonedMechVideos.some((v) => v.details.mechanicsVideoId === clonedVid!.id)).toBe(true);
+    expect(clonedMechVideos.some((v) => v.details.mechanicsVideoId === vidAsset!.id)).toBe(false);
   });
 });

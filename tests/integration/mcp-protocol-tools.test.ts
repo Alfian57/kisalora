@@ -1005,4 +1005,73 @@ describe("MCP JSON-RPC protocol & tools integration", () => {
     expect(appliedCap.isError).toBe(false);
     expect(appliedCap.data.revision).toBeGreaterThan(savedTl.data.revision);
   });
+
+  it("IT2-15 & IT2-16: rejects soft-deleted users on MCP bearer auth and aligns run_media_preflight asset/approval checks", async () => {
+    const db = setup.db;
+    const { eq } = await import("drizzle-orm");
+    const { user } = await import("@/db/schema");
+    const { authenticateMcpBearer } = await import("@/modules/mcp/tokens");
+    const { runMediaPreflightDryRun } = await import("@/modules/mcp/creative-context");
+
+    // IT2-15: soft-deleted user with active token MUST be rejected
+    const { account: deletedUser } = await fixture(db);
+    const delTok = await createMcpToken(deletedUser.id, { name: "Del Tok", scopes: ["read"] });
+    await db.update(user).set({ deletedAt: new Date() }).where(eq(user.id, deletedUser.id));
+    await expect(authenticateMcpBearer(`Bearer ${delTok.token}`)).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHENTICATED",
+    });
+
+    // IT2-16: run_media_preflight matches requireGenerationProject
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+    const [vid] = await db.insert(storedImages).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "video",
+      originalName: "unapproved-clip.mp4",
+      mime: "video/mp4",
+      bytes: 1024,
+      sha256: "a".repeat(64),
+      width: 640,
+      height: 360,
+      durationMs: 4000,
+      readyAt: new Date(),
+      approvedAt: null,
+    }).returning({ id: storedImages.id });
+    const [aud] = await db.insert(storedImages).values({
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "audio",
+      originalName: "unapproved-voice.mp3",
+      mime: "audio/mpeg",
+      bytes: 512,
+      sha256: "b".repeat(64),
+      durationMs: 3000,
+      readyAt: new Date(),
+      approvedAt: null,
+    }).returning({ id: storedImages.id });
+
+    // Audio isolation accepts unapproved video as audioReferenceId
+    const iso = await runMediaPreflightDryRun(account.id, {
+      universeId: project.id,
+      kind: "audio",
+      modelCode: "audio-isolation",
+      referenceVersionIds: [],
+      audioReferenceId: vid!.id,
+      prompt: "Isolate dialogue",
+    });
+    expect(iso.blockingError).toBeNull();
+
+    // Audio asset passed as image referenceVersionIds MUST fail with INVALID_REFERENCE
+    const badRef = await runMediaPreflightDryRun(account.id, {
+      universeId: project.id,
+      kind: "image",
+      modelCode: "image-draft",
+      referenceVersionIds: [aud!.id],
+      prompt: "Bad audio ref as image",
+    });
+    expect(badRef.allowed).toBe(false);
+    expect(badRef.blockingError).toMatchObject({ code: "INVALID_REFERENCE", status: 422 });
+  });
 });

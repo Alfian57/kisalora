@@ -395,6 +395,9 @@ export async function inviteTeamMember(
     if (!membership || (membership.role !== "owner" && membership.role !== "admin")) {
       throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
     }
+    if (membership.role === "admin" && input.role === "admin") {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
 
     const [orgOwner] = await tx
       .select({ email: user.email })
@@ -403,6 +406,21 @@ export async function inviteTeamMember(
       .limit(1);
     if (orgOwner && orgOwner.email.toLowerCase() === normalizedEmail) {
       throw new ApiError(409, "ALREADY_MEMBER", "errors.conflict");
+    }
+    const [existingInvitee] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, normalizedEmail))
+      .limit(1);
+    if (existingInvitee) {
+      const [existingMembership] = await tx
+        .select({ userId: organizationMembers.userId })
+        .from(organizationMembers)
+        .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, existingInvitee.id)))
+        .limit(1);
+      if (existingMembership) {
+        throw new ApiError(409, "ALREADY_MEMBER", "errors.conflict");
+      }
     }
 
     const { limits } = await readEffectivePlan(tx, org.ownerUserId, now);
@@ -503,15 +521,17 @@ export async function acceptTeamInvitation(userId: string, rawToken: string) {
       .where(and(eq(organizationMembers.organizationId, invite.organizationId), eq(organizationMembers.userId, userId)))
       .limit(1);
 
-    if (!alreadyMember) {
-      const { limits } = await readEffectivePlan(tx, org.ownerUserId, now);
-      const [{ memberCount }] = await tx
-        .select({ memberCount: count() })
-        .from(organizationMembers)
-        .where(eq(organizationMembers.organizationId, invite.organizationId));
-      if (memberCount >= limits.collaborators + 1) {
-        throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-      }
+    if (alreadyMember) {
+      throw new ApiError(409, "ALREADY_MEMBER", "errors.conflict");
+    }
+
+    const { limits } = await readEffectivePlan(tx, org.ownerUserId, now);
+    const [{ memberCount }] = await tx
+      .select({ memberCount: count() })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.organizationId, invite.organizationId));
+    if (memberCount >= limits.collaborators + 1) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
 
     await tx
@@ -522,10 +542,6 @@ export async function acceptTeamInvitation(userId: string, rawToken: string) {
         role: invite.role,
         invitedBy: invite.invitedBy,
         joinedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [organizationMembers.organizationId, organizationMembers.userId],
-        set: { role: invite.role },
       });
 
     await tx
@@ -568,6 +584,9 @@ export async function removeTeamMember(actorId: string, orgId: string, targetUse
     const isSelf = actorId === targetUserId;
     const isAdminOrOwner = actorMembership.role === "owner" || actorMembership.role === "admin";
     if (!isSelf && !isAdminOrOwner) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+    if (!isSelf && actorMembership.role === "admin" && targetMembership.role === "admin") {
       throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
     }
 

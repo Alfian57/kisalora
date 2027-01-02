@@ -301,27 +301,55 @@ export function AiPromptWorkbench({
     return true;
   })();
 
+  const activeJobId = activeJob?.id ?? null;
+  const activeJobStatus = activeJob?.status ?? null;
+
   useEffect(() => {
-    if (!activeJob || terminalStatuses.has(activeJob.status)) return;
-    const timer = window.setInterval(async () => {
+    if (!activeJobId || !activeJobStatus || terminalStatuses.has(activeJobStatus)) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+
+    async function poll() {
       try {
-        const res = await fetch(`/api/v1/generation/jobs/${activeJob.id}`);
-        if (!res.ok) return;
+        const res = await fetch(`/api/v1/generation/jobs/${activeJobId}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          timer = window.setTimeout(() => void poll(), 2000);
+          return;
+        }
         const parsed = jobSchema.safeParse(await res.json());
-        if (!parsed.success) return;
+        if (controller.signal.aborted) return;
+        if (!parsed.success) {
+          timer = window.setTimeout(() => void poll(), 2000);
+          return;
+        }
         setActiveJob(parsed.data.data);
         if (parsed.data.data.status === "COMPLETED") {
           notifySuccess(t("jobCompleted"));
           router.refresh();
-        } else if (parsed.data.data.status === "FAILED") {
+          return;
+        }
+        if (parsed.data.data.status === "FAILED") {
           notifyError(t("requestFailed"));
+          return;
+        }
+        if (terminalStatuses.has(parsed.data.data.status)) {
+          return;
         }
       } catch {
-        // Retry on next poll
+        if (controller.signal.aborted) return;
       }
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [activeJob, router, t]);
+      timer = window.setTimeout(() => void poll(), 2000);
+    }
+
+    timer = window.setTimeout(() => void poll(), 2000);
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeJobId, activeJobStatus, router, t]);
 
   function updatePrompt(next: string) {
     setPrompt(next);

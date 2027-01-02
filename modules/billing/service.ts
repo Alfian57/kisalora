@@ -11,6 +11,7 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { getAuthConfig, getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
+import { findActiveAccountBan, notActivelyBanned } from "@/modules/account/ban-predicate";
 import { expireAndReadCredit, grantCredit, lockAccountOwner, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { planLimits, resolvePlanPriceCents, type PlanCode } from "@/modules/plans/catalog";
 import { clawbackReferralOnRefund, qualifyReferralOnPaidCheckout } from "@/modules/referral/service";
@@ -630,13 +631,14 @@ async function confirm(tx: Transaction, intent: Intent, now: Date) {
   const [paid] = await tx.update(checkoutIntents).set({ status: "PAID", grantId, updatedAt: now })
     .where(eq(checkoutIntents.id, intent.id)).returning();
   await settleVoucherRedemption(tx, intent.id, "REDEEMED");
-  if (intent.kind === "subscription") {
+  if (intent.kind === "subscription" && intent.priceCents > 0) {
     await qualifyReferralOnPaidCheckout(tx, {
       refereeUserId: ownerId,
       planCode: intent.code as PlanCode,
       interval: intent.billingInterval,
       checkoutIntentId: intent.id,
       paymentMode: "mock",
+      paidPriceCents: intent.priceCents,
       now,
     });
   }
@@ -1446,6 +1448,8 @@ export async function fulfillVerifiedDodoPaymentTx(
   eventTimestamp: Date | null,
   now = new Date(),
 ): Promise<{ duplicate: boolean; grantId: string | null; intentId: string | null }> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`dodo:${mode}:pay:${payment.payment_id}`}), 5840302)`);
+
   const [credited] = await tx.select({ id: creditGrants.id }).from(creditGrants).where(and(
     eq(creditGrants.mode, mode), eq(creditGrants.providerPaymentId, payment.payment_id),
   ));
@@ -1465,6 +1469,12 @@ export async function fulfillVerifiedDodoPaymentTx(
     : undefined;
   if (intentPeek) {
     await lockAccountOwner(tx, intentPeek.ownerUserId);
+    const [creditedAfterLock] = await tx.select({ id: creditGrants.id }).from(creditGrants).where(and(
+      eq(creditGrants.mode, mode), eq(creditGrants.providerPaymentId, payment.payment_id),
+    ));
+    if (creditedAfterLock) {
+      return { duplicate: true, grantId: creditedAfterLock.id, intentId: intentPeek.id };
+    }
   }
 
   const intent = intentPeek
@@ -1583,7 +1593,7 @@ export async function fulfillVerifiedDodoPaymentTx(
       }).onConflictDoNothing();
     }
 
-    if (intent.kind === "subscription" && !openReview) {
+    if (intent.kind === "subscription" && intent.priceCents > 0 && !openReview) {
       await qualifyReferralOnPaidCheckout(tx, {
         refereeUserId: intent.ownerUserId,
         planCode: intent.code as PlanCode,
@@ -1591,6 +1601,7 @@ export async function fulfillVerifiedDodoPaymentTx(
         checkoutIntentId: intent.id,
         providerPaymentId: payment.payment_id,
         paymentMode: mode,
+        paidPriceCents: intent.priceCents,
         now,
       });
     }
@@ -1619,6 +1630,12 @@ export async function fulfillVerifiedDodoPaymentTx(
     }
     if (!intentPeek || intentPeek.ownerUserId !== subPeek.ownerUserId) {
       await lockAccountOwner(tx, subPeek.ownerUserId);
+      const [creditedAfterSubLock] = await tx.select({ id: creditGrants.id }).from(creditGrants).where(and(
+        eq(creditGrants.mode, mode), eq(creditGrants.providerPaymentId, payment.payment_id),
+      ));
+      if (creditedAfterSubLock) {
+        return { duplicate: true, grantId: creditedAfterSubLock.id, intentId: intent?.id ?? null };
+      }
     }
     const [subscription] = await tx.select().from(mockSubscriptions).where(and(
       eq(mockSubscriptions.ownerUserId, subPeek.ownerUserId),
@@ -2130,12 +2147,15 @@ export async function processAnnualCreditDrips(db: Database, now = new Date()): 
       paymentMode: mockSubscriptions.paymentMode,
     })
     .from(mockSubscriptions)
+    .innerJoin(user, eq(user.id, mockSubscriptions.ownerUserId))
     .where(and(
       eq(mockSubscriptions.billingInterval, "year"),
       isNull(mockSubscriptions.endedAt),
       lte(mockSubscriptions.nextCreditDripAt, now),
       gt(mockSubscriptions.periodEnd, now),
       sql`${mockSubscriptions.creditCyclesGranted} < 12`,
+      isNull(user.deletedAt),
+      notActivelyBanned(mockSubscriptions.ownerUserId, now),
     ))
     .limit(50);
 
@@ -2144,6 +2164,14 @@ export async function processAnnualCreditDrips(db: Database, now = new Date()): 
     try {
       const granted = await db.transaction(async (tx) => {
         await lockAccountOwner(tx, candidate.ownerUserId);
+        const [ownerRow] = await tx
+          .select({ deletedAt: user.deletedAt })
+          .from(user)
+          .where(eq(user.id, candidate.ownerUserId))
+          .limit(1);
+        if (!ownerRow || ownerRow.deletedAt) return false;
+        if (await findActiveAccountBan(tx, candidate.ownerUserId, now)) return false;
+
         const [sub] = await tx
           .select()
           .from(mockSubscriptions)

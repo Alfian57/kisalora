@@ -151,7 +151,7 @@ export async function hasAudio(asset: SourceAsset, folder: string) {
   if (asset.assetType === "audio") return true;
   if (asset.assetType !== "video") return false;
   const path = await mediaPath(asset, folder);
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-select_streams", "a",
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
     "-show_entries", "stream=index", "-of", "csv=p=0", path], { timeout: 10000, maxBuffer: 64000 });
   return Boolean(stdout.trim());
 }
@@ -196,7 +196,7 @@ async function extractMixedAudioToMp3(selection: TargetAudioSelection, assetsByI
     }
     if (!chunks.length) throw new ApiError(422, "NO_AUDIO_TRACK", "errors.validation");
     await execFile("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-      ...chunks.flatMap((path) => ["-i", path]), "-filter_complex", `amix=inputs=${chunks.length}:duration=first:normalize=0`,
+      ...chunks.flatMap((path) => ["-protocol_whitelist", "file,pipe", "-i", path]), "-filter_complex", `amix=inputs=${chunks.length}:duration=first:normalize=0`,
       "-ac", "1", "-ar", "16000", "-b:a", "48k", mp3Path], { timeout: 60000, maxBuffer: 512000 });
     return { folder, mp3Path };
   } catch (error) {

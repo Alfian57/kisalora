@@ -22,12 +22,42 @@ export type CachedModelCatalogRow = {
   sortOrder: number;
 };
 
+function isTransactionHandle(db: Database | Transaction): boolean {
+  return typeof (db as unknown as { rollback?: unknown }).rollback === "function";
+}
+
+async function queryActiveModelRows(db: Database | Transaction): Promise<CachedModelCatalogRow[]> {
+  return db
+    .select({
+      id: generationModelCatalog.id,
+      code: generationModelCatalog.code,
+      version: generationModelCatalog.version,
+      active: generationModelCatalog.active,
+      enabled: generationModelCatalog.enabled,
+      credits: generationModelCatalog.credits,
+      kind: generationModelCatalog.kind,
+      displayName: generationModelCatalog.displayName,
+      provider: generationModelCatalog.provider,
+      endpoint: generationModelCatalog.endpoint,
+      tier: generationModelCatalog.tier,
+      estimatedCostMicroUsd: generationModelCatalog.estimatedCostMicroUsd,
+      capabilities: generationModelCatalog.capabilities,
+      sortOrder: generationModelCatalog.sortOrder,
+    })
+    .from(generationModelCatalog)
+    .where(eq(generationModelCatalog.active, true))
+    .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code));
+}
+
 /**
  * Shared Redis-cached list of all active rows in `generation_model_catalog`.
  * Filters (`enabled`, `kind`, provider availability) are evaluated in memory on the tiny (~25 row) array
  * so all callers share one ultra-high-hit-rate cache entry.
  */
 export async function listCachedActiveModelRows(db: Database | Transaction): Promise<CachedModelCatalogRow[]> {
+  if (isTransactionHandle(db)) {
+    return queryActiveModelRows(db);
+  }
   return cachedRead({
     namespace: "ai-models",
     key: "active-rows",
@@ -35,29 +65,7 @@ export async function listCachedActiveModelRows(db: Database | Transaction): Pro
     ttlSeconds: 300,
     staleSeconds: 120,
     l1TtlSeconds: 10,
-    loader: async () => {
-      const rows = await db
-        .select({
-          id: generationModelCatalog.id,
-          code: generationModelCatalog.code,
-          version: generationModelCatalog.version,
-          active: generationModelCatalog.active,
-          enabled: generationModelCatalog.enabled,
-          credits: generationModelCatalog.credits,
-          kind: generationModelCatalog.kind,
-          displayName: generationModelCatalog.displayName,
-          provider: generationModelCatalog.provider,
-          endpoint: generationModelCatalog.endpoint,
-          tier: generationModelCatalog.tier,
-          estimatedCostMicroUsd: generationModelCatalog.estimatedCostMicroUsd,
-          capabilities: generationModelCatalog.capabilities,
-          sortOrder: generationModelCatalog.sortOrder,
-        })
-        .from(generationModelCatalog)
-        .where(eq(generationModelCatalog.active, true))
-        .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code));
-      return rows;
-    },
+    loader: () => queryActiveModelRows(db),
   });
 }
 

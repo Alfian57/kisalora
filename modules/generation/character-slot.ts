@@ -361,7 +361,7 @@ export async function generateCharacterReferenceSlot(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 
@@ -522,7 +522,7 @@ export async function generateCharacterCustomLook(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 
@@ -705,7 +705,7 @@ export async function generateCharacterLookbookSheet(
   const job = await submitJob(
     db,
     ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
     fullKey,
   );
 

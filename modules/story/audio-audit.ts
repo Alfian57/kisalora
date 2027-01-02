@@ -1,13 +1,12 @@
 import "server-only";
 import { execFile as execFileCallback } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
-  generationQuotes,
   scenes,
   shots,
   storedImages,
@@ -20,6 +19,7 @@ import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
@@ -166,7 +166,7 @@ export async function auditShotAudioVideo(
         if (role === "owner" && effective.limits.advancedContinuity && geminiModel && geminiModel.provider === "vertex") {
           const providerCfg = await getEffectiveProviderConfig(db, "vertex");
           if (providerCfg.enabled) {
-            audioMp3Path = await createScratchFilePath(`audit-audio-${videoAsset.id}.mp3`);
+            audioMp3Path = await createScratchFilePath(`audit-audio-${videoAsset.id}-${randomUUID()}.mp3`);
             await execFile(
               "ffmpeg",
               [
@@ -191,30 +191,8 @@ export async function auditShotAudioVideo(
                 await lockVerifiedOwner(tx, row.ownerUserId);
                 const now = new Date();
                 const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
-                const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-                  tx
-                    .select({ quoteLlm: count() })
-                    .from(generationQuotes)
-                    .where(
-                      and(
-                        eq(generationQuotes.ownerUserId, row.ownerUserId),
-                        eq(generationQuotes.kind, "llm"),
-                        gte(generationQuotes.createdAt, periodStart),
-                      ),
-                    ),
-                  tx
-                    .select({ directLlm: count() })
-                    .from(aiProviderSpendLedger)
-                    .where(
-                      and(
-                        eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
-                        inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency", "keyframe_qa", "audio_audit"]),
-                        inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-                        gte(aiProviderSpendLedger.createdAt, periodStart),
-                      ),
-                    ),
-                ]);
-                if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+                const usedLlm = await countMonthlyLlmUsage(tx, row.ownerUserId, periodStart);
+                if (usedLlm >= effective.limits.monthlyLlmCalls) {
                   throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
                 }
                 return reserveProviderSpend(tx, {

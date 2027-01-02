@@ -176,9 +176,11 @@ export async function getAdminAnalytics(range: AnalyticsRange = "30d", now = new
       })
       .from(mockSubscriptions)
       .innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
+      .innerJoin(user, eq(user.id, mockSubscriptions.ownerUserId))
       .where(and(
         eq(mockSubscriptions.paymentMode, effectiveMode),
         isNull(mockSubscriptions.endedAt),
+        isNull(user.deletedAt),
         gte(mockSubscriptions.periodEnd, now),
       ))
       .groupBy(plans.code, plans.priceCents, plans.annualPriceCents, mockSubscriptions.billingInterval),
@@ -312,10 +314,19 @@ export async function getAdminAnalytics(range: AnalyticsRange = "30d", now = new
     Promise.all([
       db.select({ granted: sql<number>`coalesce(sum(${creditGrants.totalCredits}), 0)`.mapWith(Number) })
         .from(creditGrants)
-        .where(since ? gte(creditGrants.createdAt, since) : undefined),
+        .where(and(
+          eq(creditGrants.mode, effectiveMode),
+          isNull(creditGrants.revokedAt),
+          since ? gte(creditGrants.createdAt, since) : undefined,
+        )),
       db.select({ committed: sql<number>`coalesce(sum(abs(${creditLedger.reservedDelta})), 0)`.mapWith(Number) })
         .from(creditLedger)
-        .where(and(eq(creditLedger.type, "COMMIT"), since ? gte(creditLedger.createdAt, since) : undefined)),
+        .innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+        .where(and(
+          eq(creditLedger.type, "COMMIT"),
+          eq(creditGrants.mode, effectiveMode),
+          since ? gte(creditLedger.createdAt, since) : undefined,
+        )),
     ]),
     Promise.all([
       db.select({ c: count() }).from(universes).where(isNull(universes.deletedAt)),

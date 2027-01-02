@@ -1,14 +1,12 @@
 import "server-only";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
   characterReferenceSlots,
   characters,
   characterVersions,
-  generationQuotes,
   locations,
   locationVersions,
   scenes,
@@ -25,6 +23,7 @@ import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
@@ -415,30 +414,8 @@ export async function runShotKeyframeQa(
                 await lockVerifiedOwner(tx, row.ownerUserId);
                 const now = new Date();
                 const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
-                const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-                  tx
-                    .select({ quoteLlm: count() })
-                    .from(generationQuotes)
-                    .where(
-                      and(
-                        eq(generationQuotes.ownerUserId, row.ownerUserId),
-                        eq(generationQuotes.kind, "llm"),
-                        gte(generationQuotes.createdAt, periodStart),
-                      ),
-                    ),
-                  tx
-                    .select({ directLlm: count() })
-                    .from(aiProviderSpendLedger)
-                    .where(
-                      and(
-                        eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
-                        inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency", "keyframe_qa"]),
-                        inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-                        gte(aiProviderSpendLedger.createdAt, periodStart),
-                      ),
-                    ),
-                ]);
-                if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+                const usedLlm = await countMonthlyLlmUsage(tx, row.ownerUserId, periodStart);
+                if (usedLlm >= effective.limits.monthlyLlmCalls) {
                   throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
                 }
                 return reserveProviderSpend(tx, {
@@ -546,16 +523,18 @@ export async function runShotKeyframeQa(
     }
   }
 
-  // Persist compact QA summary on shot.production for badge display (non-destructive)
-  await db
-    .update(shots)
-    .set({
-      production: {
-        ...(row.shot.production ?? {}),
-        keyframeQaSummary: report.summary,
-      },
-    })
-    .where(eq(shots.id, shotId));
+  // Persist compact QA summary on shot.production for badge display (non-destructive, never on archived universes)
+  if (!row.archivedAt) {
+    await db
+      .update(shots)
+      .set({
+        production: {
+          ...(row.shot.production ?? {}),
+          keyframeQaSummary: report.summary,
+        },
+      })
+      .where(eq(shots.id, shotId));
+  }
 
   return report;
 }

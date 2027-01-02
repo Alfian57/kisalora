@@ -429,15 +429,16 @@ export async function reserveVoucherForCheckout(
     throw new ApiError(409, "VOUCHER_EXPIRED", "billing.voucherExpired");
   }
   // Lazily release expired pending reservations for this voucher in the same payment mode
+  const nowIso = now.toISOString();
   await tx.execute(sql`
     UPDATE voucher_redemptions vr
-    SET status = 'RELEASED', updated_at = NOW()
+    SET status = 'RELEASED', updated_at = ${nowIso}::timestamptz
     FROM checkout_intents ci
     WHERE vr.checkout_intent_id = ci.id
       AND vr.voucher_id = ${input.voucherId}
       AND vr.payment_mode = ${input.paymentMode}
       AND vr.status = 'RESERVED'
-      AND (ci.status <> 'PENDING' OR ci.expires_at <= NOW())
+      AND (ci.status <> 'PENDING' OR ci.expires_at <= ${nowIso}::timestamptz)
   `);
   if (voucher.maxTotalUses !== null) {
     const [{ totalUsed }] = await tx
@@ -863,6 +864,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       minPurchaseCents: preMerged.minPurchaseCents,
       appliesTo: preMerged.appliesTo,
       allowedPlanCodes: preMerged.allowedPlanCodes ?? null,
+      isFreePlanVoucher: preMerged.isFreePlanVoucher,
     },
     preActivePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
     preTopUpCatalog,
@@ -992,6 +994,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         minPurchaseCents: merged.minPurchaseCents,
         appliesTo: merged.appliesTo,
         allowedPlanCodes: merged.allowedPlanCodes ?? null,
+        isFreePlanVoucher: merged.isFreePlanVoucher,
       },
       activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
       await listTopUpPacks(tx),

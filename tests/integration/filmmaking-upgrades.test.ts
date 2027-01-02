@@ -618,4 +618,253 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     const qaVisionMock = await runShotKeyframeQa(account.id, shot.id, { useVision: true });
     expect(qaVisionMock.mode).toBe("vision");
   }, 60_000);
+
+  it("IT2-01, IT2-10, IT2-14: hardens dialogue reconcile live gate/clamping, cleans orphan outpaint/face-patch assets, and keeps archived keyframe QA read-only", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    await grantPlan(db, account.id, "creator");
+    const [topupGrant] = await db
+      .insert(creditGrants)
+      .values({
+        ownerUserId: account.id,
+        source: "TOPUP",
+        mode: "mock",
+        sourceEvent: `it2-filmmaking:${account.id}`,
+        totalCredits: 500,
+      })
+      .returning();
+    await db.insert(creditLedger).values({
+      ownerUserId: account.id,
+      grantId: topupGrant!.id,
+      eventKey: `grant:${topupGrant!.id}`,
+      type: "GRANT",
+      availableDelta: 500,
+      reservedDelta: 0,
+    });
+    const story = await createStory(account.id, project.id, { title: "IT2 Story", synopsis: "" });
+    const scene = await createScene(account.id, story.id, { title: "IT2 Scene" });
+    const shot = await createShot(account.id, scene.id, {
+      title: "Short Shot",
+      action: "Speaks quickly",
+      camera: "medium",
+      durationMs: 2000,
+      characterVersionId: null,
+    });
+
+    const imgBuf = await sharp({
+      create: { width: 640, height: 360, channels: 3, background: { r: 24, g: 72, b: 48 } },
+    }).png().toBuffer();
+    const imgId = randomUUID();
+    await db.insert(storedImages).values({
+      id: imgId,
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "image",
+      originalName: "it2-frame.png",
+      mime: "image/png",
+      bytes: imgBuf.length,
+      sha256: createHash("sha256").update(imgBuf).digest("hex"),
+      width: 640,
+      height: 360,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    const imgPaths = await assetFiles(account.id, project.id, "image", imgId, true);
+    await writeFile(imgPaths.original, imgBuf);
+
+    // Unapproved image must be rejected by queueAssetOutpaint (IT2-10)
+    const unapprovedId = randomUUID();
+    await db.insert(storedImages).values({
+      id: unapprovedId,
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "image",
+      originalName: "unapproved.png",
+      mime: "image/png",
+      bytes: imgBuf.length,
+      sha256: createHash("sha256").update(imgBuf).digest("hex"),
+      width: 640,
+      height: 360,
+      readyAt: new Date(),
+      approvedAt: null,
+    });
+    await expect(
+      queueAssetOutpaint(db, account.id, unapprovedId, { targetAspect: "9:16" }, randomUUID()),
+    ).rejects.toMatchObject({ status: 404 });
+
+    // Outpaint idempotency dedup: retry MUST NOT create duplicate padded/mask assets (IT2-10)
+    const outpaintKey = randomUUID();
+    const out1 = await queueAssetOutpaint(db, account.id, imgId, { targetAspect: "9:16" }, outpaintKey);
+    const derivedAfterFirst = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(eq(storedImages.parentAssetId, imgId));
+    expect(derivedAfterFirst).toHaveLength(2);
+    const out2 = await queueAssetOutpaint(db, account.id, imgId, { targetAspect: "9:16" }, outpaintKey);
+    expect(out2.jobId).toBe(out1.jobId);
+    expect(out2.paddedAssetId).toBeNull();
+    expect(out2.maskAssetId).toBeNull();
+    const derivedAfterRetry = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(eq(storedImages.parentAssetId, imgId));
+    expect(derivedAfterRetry).toHaveLength(2);
+
+    // Outpaint & Face Patch cleanup when quote/submit fails (insufficient credits) (IT2-10)
+    const { account: poorAccount, project: poorProject } = await fixture(db);
+    await grantPlan(db, poorAccount.id, "creator");
+    await db.insert(creditGrants).values({
+      ownerUserId: poorAccount.id,
+      source: "WELCOME",
+      mode: "mock",
+      sourceEvent: `kisalora:mock:welcome:${poorAccount.id}`,
+      totalCredits: 1,
+      revokedAt: new Date(),
+    });
+    const poorImgId = randomUUID();
+    await db.insert(storedImages).values({
+      id: poorImgId,
+      ownerUserId: poorAccount.id,
+      universeId: poorProject.id,
+      assetType: "image",
+      originalName: "poor.png",
+      mime: "image/png",
+      bytes: imgBuf.length,
+      sha256: createHash("sha256").update(imgBuf).digest("hex"),
+      width: 640,
+      height: 360,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    const poorPaths = await assetFiles(poorAccount.id, poorProject.id, "image", poorImgId, true);
+    await writeFile(poorPaths.original, imgBuf);
+    await expect(
+      queueAssetOutpaint(db, poorAccount.id, poorImgId, { targetAspect: "9:16" }, randomUUID()),
+    ).rejects.toMatchObject({ code: "INSUFFICIENT_CREDITS" });
+    expect(await db.select().from(storedImages).where(eq(storedImages.parentAssetId, poorImgId))).toHaveLength(0);
+
+    await expect(
+      queueFaceDetailerPatch(
+        db,
+        poorAccount.id,
+        poorImgId,
+        { faceReferenceAssetId: poorImgId, box: { x: 0.2, y: 0.2, size: 0.3, featherPx: 24 } },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "INSUFFICIENT_CREDITS" });
+    expect(await db.select().from(storedImages).where(eq(storedImages.parentAssetId, poorImgId))).toHaveLength(0);
+
+    // Dialogue reconcile: live mode blocks Explorer before calling ElevenLabs, and clamping prevents DB check crash (IT2-01)
+    const { account: expAccount, project: expProject } = await fixture(db);
+    const expStory = await createStory(expAccount.id, expProject.id, { title: "Exp Story", synopsis: "" });
+    const expScene = await createScene(expAccount.id, expStory.id, { title: "Exp Scene" });
+    const expShot = await createShot(expAccount.id, expScene.id, {
+      title: "Exp Shot",
+      action: "Speaks",
+      camera: "medium",
+      durationMs: 2000,
+      characterVersionId: null,
+    });
+    const expVidId = randomUUID();
+    await db.insert(storedImages).values({
+      id: expVidId,
+      ownerUserId: expAccount.id,
+      universeId: expProject.id,
+      assetType: "video",
+      originalName: "exp-vid.mp4",
+      mime: "video/mp4",
+      bytes: 1024,
+      sha256: "0".repeat(64),
+      width: 640,
+      height: 360,
+      durationMs: 5000,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    await db.update(shots).set({ production: { videoId: expVidId, status: "approved" } }).where(eq(shots.id, expShot.id));
+    await db.insert(dialogueLines).values({
+      storyId: expStory.id,
+      shotId: expShot.id,
+      speaker: "Narrator",
+      text: "Blocked live reconcile on Explorer",
+      spokenLanguage: "en",
+      startMs: 0,
+      endMs: 1500,
+      voiceProfileCode: "default",
+      voiceProfileVersion: 1,
+      revision: 1,
+    });
+
+    const vidId = randomUUID();
+    await db.insert(storedImages).values({
+      id: vidId,
+      ownerUserId: account.id,
+      universeId: project.id,
+      assetType: "video",
+      originalName: "long-vid.mp4",
+      mime: "video/mp4",
+      bytes: 1024,
+      sha256: "f".repeat(64),
+      width: 640,
+      height: 360,
+      durationMs: 9000,
+      readyAt: new Date(),
+      approvedAt: new Date(),
+    });
+    await db.update(shots).set({ production: { pictureId: imgId, videoId: vidId, status: "approved" } }).where(eq(shots.id, shot.id));
+    await db.insert(dialogueLines).values([
+      {
+        storyId: story.id,
+        shotId: shot.id,
+        speaker: "Narrator",
+        text: "One two three four five six seven eight",
+        spokenLanguage: "en",
+        startMs: 0,
+        endMs: 1400,
+        voiceProfileCode: "default",
+        voiceProfileVersion: 1,
+        revision: 1,
+      },
+      {
+        storyId: story.id,
+        shotId: shot.id,
+        speaker: "Hero",
+        text: "Final words",
+        spokenLanguage: "en",
+        startMs: 1500,
+        endMs: 1990,
+        voiceProfileCode: "default",
+        voiceProfileVersion: 1,
+        revision: 1,
+      },
+    ]);
+    const prevAiMode = process.env.AI_PROVIDER_MODE;
+    process.env.AI_PROVIDER_MODE = "live";
+    try {
+      await expect(
+        reconcileShotSpokenDialogue(expAccount.id, expShot.id, { providerProcessingAccepted: true }),
+      ).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+    } finally {
+      if (prevAiMode === undefined) delete process.env.AI_PROVIDER_MODE;
+      else process.env.AI_PROVIDER_MODE = prevAiMode;
+    }
+    const clampedReport = await reconcileShotSpokenDialogue(account.id, shot.id, { applyToScript: true });
+    expect(clampedReport.shotId).toBe(shot.id);
+    const afterLines = await db.select().from(dialogueLines).where(eq(dialogueLines.shotId, shot.id));
+    expect(afterLines).toHaveLength(2);
+    for (const ln of afterLines) {
+      expect(ln.startMs).toBeGreaterThanOrEqual(0);
+      expect(ln.endMs).toBeGreaterThan(ln.startMs);
+      expect(ln.endMs).toBeLessThanOrEqual(2000);
+    }
+
+    // Archived universe: runShotKeyframeQa must NOT mutate shots.production (IT2-14)
+    const { universes } = await import("@/db/schema");
+    await db.update(universes).set({ archivedAt: new Date() }).where(eq(universes.id, project.id));
+    const [beforeShot] = await db.select({ production: shots.production }).from(shots).where(eq(shots.id, shot.id));
+    const archivedQa = await runShotKeyframeQa(account.id, shot.id, { useVision: false });
+    expect(archivedQa.shotId).toBe(shot.id);
+    const [afterShot] = await db.select({ production: shots.production }).from(shots).where(eq(shots.id, shot.id));
+    expect(afterShot?.production?.keyframeQaSummary).toEqual(beforeShot?.production?.keyframeQaSummary);
+  }, 60_000);
 });

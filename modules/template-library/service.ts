@@ -540,7 +540,11 @@ export async function moderateTemplateLibraryListing(
 
   const moderated = await db.transaction(async (tx) => {
     const [current] = await tx
-      .select({ id: communityTemplateListings.id, creatorDeletedAt: user.deletedAt })
+      .select({
+        id: communityTemplateListings.id,
+        creatorUserId: communityTemplateListings.creatorUserId,
+        creatorDeletedAt: user.deletedAt,
+      })
       .from(communityTemplateListings)
       .innerJoin(user, eq(user.id, communityTemplateListings.creatorUserId))
       .where(eq(communityTemplateListings.id, listingId))
@@ -548,6 +552,9 @@ export async function moderateTemplateLibraryListing(
     if (!current) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     if (nextStatus === "APPROVED" && current.creatorDeletedAt) {
       throw new ApiError(409, "CREATOR_DELETED", "errors.validation");
+    }
+    if (nextStatus === "APPROVED" && await getActiveAccountBan(current.creatorUserId, tx, now)) {
+      throw new ApiError(409, "CREATOR_BANNED", "errors.validation");
     }
 
     const [updated] = await tx

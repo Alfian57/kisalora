@@ -1,10 +1,12 @@
 import "server-only";
 import { execFile as execFileCallback } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
+  billingReviews,
   dialogueLines,
   scenes,
   shots,
@@ -16,8 +18,17 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { getGenerationProviderMode } from "@/lib/config";
 import { createScratchFilePath, materializeAsset } from "@/modules/asset/storage";
+import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import {
+  budgetQuoteForProvider,
+  commitProviderSpendById,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { transcribeElevenLabsScribe } from "@/modules/generation/providers/elevenlabs";
-import { assertProviderEnabled } from "@/modules/generation/provider-availability";
+import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import type { CaptionWord } from "@/modules/timeline/auto-caption";
 import { syncCaptionsFromDialogue, type EditorScene } from "@/modules/timeline/assembly";
 import { editUniverseContent, getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
@@ -57,6 +68,7 @@ export async function reconcileShotSpokenDialogue(
       scene: scenes,
       story: stories,
       ownerUserId: universes.ownerUserId,
+      archivedAt: universes.archivedAt,
     })
     .from(shots)
     .innerJoin(scenes, eq(scenes.id, shots.sceneId))
@@ -111,9 +123,59 @@ export async function reconcileShotSpokenDialogue(
   let usedProvider: "elevenlabs" | "mock" = "mock";
 
   if (providerMode === "live" && options?.providerProcessingAccepted === true) {
+    if (role !== "owner" || row.archivedAt) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
     await assertProviderEnabled(db, "elevenlabs");
+    const elevenLabsCfg = await getEffectiveProviderConfig(db, "elevenlabs");
+    if (!elevenLabsCfg.enabled) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    const effective = await db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date()));
+    if (!effective.limits.aiAutoCaption && !effective.limits.advancedContinuity) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    const scribeModel = await resolveAvailableModel(db, {
+      kind: "audio",
+      explicitCode: "audio-scribe",
+    });
+    if (!scribeModel) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    const durationMs = Math.max(1000, videoAsset.durationMs ?? row.shot.durationMs);
+    const unitCredits = scribeModel.credits || 6;
+    const billableCredits = Math.max(1, Math.ceil(durationMs / 60_000)) * unitCredits;
+    const estimatedCost = budgetQuoteForProvider({
+      provider: "elevenlabs",
+      code: "audio-scribe",
+      credits: billableCredits,
+      unitCredits,
+      catalogFallbackMicroUsd: scribeModel.estimatedCostMicroUsd,
+      maxJobOverrideMicroUsd: elevenLabsCfg.maxJobMicroUsd,
+    });
+    const reserved = await db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, row.ownerUserId);
+      const [review] = await tx
+        .select({ id: billingReviews.id })
+        .from(billingReviews)
+        .where(and(eq(billingReviews.ownerUserId, row.ownerUserId), isNull(billingReviews.resolvedAt)))
+        .limit(1);
+      if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
+      return reserveProviderSpend(tx, {
+        provider: "elevenlabs",
+        jobId: null,
+        ownerUserId: row.ownerUserId,
+        feature: "dialogue_reconcile",
+        modelCode: "audio-scribe",
+        modelVersion: scribeModel.version,
+        estimatedMicroUsd: estimatedCost,
+        now: new Date(),
+      });
+    });
+    const spendId = reserved.spendId;
+    let committed = false;
     const mat = await materializeAsset(row.ownerUserId, row.story.universeId, "video", videoAsset.id);
-    const mp3Path = await createScratchFilePath(`reconcile-${shotId}.mp3`);
+    const mp3Path = await createScratchFilePath(`reconcile-${shotId}-${randomUUID()}.mp3`);
     try {
       await execFile(
         "ffmpeg",
@@ -129,9 +191,16 @@ export async function reconcileShotSpokenDialogue(
         mime: "audio/mpeg",
         language: row.story.language || "auto",
       });
+      await commitProviderSpendById(db, spendId, { actualMicroUsd: estimatedCost });
+      committed = true;
       transcript = res.text;
       words = res.words;
       usedProvider = "elevenlabs";
+    } catch (err) {
+      if (!committed) {
+        await releaseProviderSpendById(db, spendId).catch(() => undefined);
+      }
+      throw err;
     } finally {
       await rm(mp3Path, { force: true }).catch(() => undefined);
       await mat.cleanup();
@@ -170,12 +239,15 @@ export async function reconcileShotSpokenDialogue(
       const now = new Date();
       for (const d of diffs) {
         if (d.matched) continue;
+        const shotMaxMs = Math.max(1, row.shot.durationMs);
+        const safeStartMs = Math.max(0, Math.min(shotMaxMs - 1, Math.round(d.startMs)));
+        const safeEndMs = Math.min(shotMaxMs, Math.max(safeStartMs + 1, Math.round(d.endMs)));
         await tx
           .update(dialogueLines)
           .set({
             text: d.spoken.slice(0, 2000),
-            startMs: d.startMs,
-            endMs: Math.min(row.shot.durationMs, Math.max(d.startMs + 200, d.endMs)),
+            startMs: safeStartMs,
+            endMs: safeEndMs,
             revision: sql`${dialogueLines.revision} + 1`,
             updatedAt: now,
           })

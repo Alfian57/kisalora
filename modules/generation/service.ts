@@ -61,6 +61,7 @@ import { captionTaskSchema } from "./caption-task";
 import {
   budgetQuoteForProvider,
   configuredModelCost,
+  countMonthlyLlmUsage,
   reserveProviderSpend,
   settleProviderSpendForJob,
 } from "./budget";
@@ -707,7 +708,9 @@ export async function createQuote(
     let contextSources: Array<{ kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference"; id: string; title: string; reason?: string }> = [];
     let recommendedReferences: Array<{ assetId: string; role: string; label: string; reason: string }> = [];
 
+    let originalDialogueText: string | undefined;
     if (input.kind === "audio") {
+      originalDialogueText = input.parameters.dialogueId && input.parameters.text ? input.parameters.text : undefined;
       const [audioUniverseMeta] = await tx
         .select({ creativeConfig: universes.creativeConfig })
         .from(universes)
@@ -1078,6 +1081,7 @@ export async function createQuote(
         providerConsentVersion: quoteProviderMode !== "mock" ? "ai-providers-v2" : null,
         parameters: {
           ...input.parameters,
+          ...(originalDialogueText !== undefined ? { dialogueSourceText: originalDialogueText } : {}),
           ...(mergedCapabilities.audioCategory ? { audioCategory: mergedCapabilities.audioCategory } : {}),
           characterRevision,
           ...(preflightWarnings.length ? { preflightWarnings } : {}),
@@ -1238,13 +1242,21 @@ export async function submitJob(
       : quote.referenceId
         ? [quote.referenceId]
         : [];
-    const refIds = quote.endReferenceId ? [...new Set([...baseRefs, quote.endReferenceId])] : baseRefs;
+    const refIds = [
+      ...new Set([
+        ...baseRefs,
+        ...(quote.endReferenceId ? [quote.endReferenceId] : []),
+        ...(quote.parameters.inpaintMaskAssetId ? [quote.parameters.inpaintMaskAssetId] : []),
+      ]),
+    ];
+    const extraVideoRefIds = [...new Set(quote.parameters.videoReferenceIds ?? [])];
+    const extraAudioRefIds = [...new Set(quote.parameters.audioReferenceIds ?? [])];
     const live = quote.providerMode !== "mock";
     moderationMode(live);
     await assertRestrictedMediaInputs(tx, ownerId, quote.universeId, quote.modelCode, [
       ...refIds, ...[quote.audioReferenceId, quote.videoReferenceId].filter((id): id is string => Boolean(id)),
-      ...(quote.parameters.videoReferenceIds ?? []), ...(quote.parameters.audioReferenceIds ?? []),
-    ], live, quote.kind === "video" && Boolean(quote.audioReferenceId || quote.videoReferenceId || quote.parameters.audioReferenceIds?.length || quote.parameters.videoReferenceIds?.length));
+      ...extraVideoRefIds, ...extraAudioRefIds,
+    ], live, quote.kind === "video" && Boolean(quote.audioReferenceId || quote.videoReferenceId || extraAudioRefIds.length || extraVideoRefIds.length));
     await assertPermittedVoiceIds(tx, quote.universeId, [quote.parameters.voiceProfileCode,
       ...(quote.parameters.dialogueInputs?.map((line) => line.voiceId) ?? [])], live);
     await requireGenerationProject(
@@ -1255,7 +1267,40 @@ export async function submitJob(
       quote.audioReferenceId,
       quote.videoReferenceId,
       quote.modelCode !== "video-lipsync" && quote.kind !== "audio",
+      quote.modelCode === "audio-isolation",
     );
+    if (extraVideoRefIds.length > 0) {
+      const foundVideos = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraVideoRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, quote.universeId),
+            eq(storedImages.assetType, "video"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundVideos.length !== extraVideoRefIds.length) throw missing();
+    }
+    if (extraAudioRefIds.length > 0) {
+      const foundAudios = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraAudioRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, quote.universeId),
+            eq(storedImages.assetType, "audio"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundAudios.length !== extraAudioRefIds.length) throw missing();
+    }
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
@@ -1276,10 +1321,7 @@ export async function submitJob(
         const [{ used }] = await tx.select({ used: count() }).from(scenes)
           .where(and(eq(scenes.storyId, story.id), isNull(scenes.deletedAt)));
         if (used >= limits.scenes) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-        const [{ calls }] = await tx.select({ calls: count() }).from(generationJobs)
-          .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
-          .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationQuotes.kind, "llm"),
-            gte(generationJobs.createdAt, resolveCurrentMonthlyWindow(periodStart, now).start)));
+        const calls = await countMonthlyLlmUsage(tx, ownerId, resolveCurrentMonthlyWindow(periodStart, now).start);
         if (calls >= limits.monthlyLlmCalls) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
