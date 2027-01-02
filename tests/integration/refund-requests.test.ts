@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { auditLogs, checkoutIntents, mockSubscriptions, plans, refundRequests } from "@/db/schema";
+import { auditLogs, checkoutIntents, creditGrants, creditLedger, mockSubscriptions, plans, refundRequests } from "@/db/schema";
 import {
   createUserRefundRequest,
   decideAdminRefundRequest,
@@ -65,6 +65,29 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
     const now = new Date();
     const [starterPlan] = await db.select({ id: plans.id }).from(plans).where(and(eq(plans.code, "starter"), eq(plans.active, true))).limit(1);
     if (!starterPlan) throw new Error("Missing active starter plan fixture");
+    const subId = `sub_${paymentId}`;
+    const [grant] = await db
+      .insert(creditGrants)
+      .values({
+        ownerUserId: ownerId,
+        source: "SUBSCRIPTION",
+        sourceEvent: `dodo:test:period:${subId}:${now.toISOString()}`,
+        mode: "test",
+        providerPaymentId: paymentId,
+        totalCredits: 800,
+        expiresAt: new Date(now.getTime() + 30 * 86_400_000),
+        createdAt: now,
+      })
+      .returning();
+    await db.insert(creditLedger).values({
+      ownerUserId: ownerId,
+      grantId: grant!.id,
+      eventKey: `grant:test:${paymentId}`,
+      type: "GRANT",
+      availableDelta: 800,
+      reservedDelta: 0,
+      createdAt: now,
+    });
     const [intent] = await db
       .insert(checkoutIntents)
       .values({
@@ -75,6 +98,7 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
         code: "starter",
         billingInterval: "month",
         planId: starterPlan.id,
+        grantId: grant!.id,
         priceCents,
         credits: 800,
         currency: "USD",
@@ -92,7 +116,7 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
         planId: starterPlan.id,
         periodStart: now,
         periodEnd: new Date(now.getTime() + 30 * 86_400_000),
-        providerSubscriptionId: `sub_${paymentId}`,
+        providerSubscriptionId: subId,
         providerStatus: "active",
         paymentMode: "test",
         cancelAtPeriodEnd: false,
@@ -103,7 +127,7 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
           planId: starterPlan.id,
           periodStart: now,
           periodEnd: new Date(now.getTime() + 30 * 86_400_000),
-          providerSubscriptionId: `sub_${paymentId}`,
+          providerSubscriptionId: subId,
           providerStatus: "active",
           cancelAtPeriodEnd: false,
           endedAt: null,
