@@ -54,7 +54,7 @@ describe("simulated billing with PostgreSQL", () => {
       simulateCheckout(db, account.id, order.id, "confirm"),
     ]);
     expect(payment.map((entry) => entry.status)).toEqual(["PAID", "PAID"]);
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 845, projectLimit: 3 });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 845, projectLimit: 5 });
     const [events] = await db.select({ total: count() }).from(mockPaymentEvents).where(eq(mockPaymentEvents.intentId, order.id));
     expect(events.total).toBe(1);
     const topUp = await buy(account.id, small);
@@ -76,9 +76,11 @@ describe("simulated billing with PostgreSQL", () => {
     await buy(account.id, small, start);
     expect(await scheduleSubscription(db, account.id, "creator", start))
       .toMatchObject({ scheduledPlan: "creator", periodEnd: new Date("2026-04-30T12:00:00Z") });
-    await db.insert(universes).values({
-      ownerUserId: account.id, name: "Another universe", projectLanguage: "en", archivedAt: start,
-    });
+    await db.insert(universes).values([
+      { ownerUserId: account.id, name: "Another universe 1", projectLanguage: "en", archivedAt: start },
+      { ownerUserId: account.id, name: "Another universe 2", projectLanguage: "en", archivedAt: start },
+      { ownerUserId: account.id, name: "Another universe 3", projectLanguage: "en", archivedAt: start },
+    ]);
     const periodEnd = new Date("2026-04-30T12:00:00Z");
     await expect(simulateRenewal(db, account.id, periodEnd, start)).rejects.toMatchObject({ code: "RENEWAL_UNAVAILABLE" });
     const [renewed, duplicate] = await Promise.all([
@@ -94,7 +96,7 @@ describe("simulated billing with PostgreSQL", () => {
     await expect(simulateRenewal(db, account.id, cutover, cutover)).rejects.toMatchObject({ code: "RENEWAL_UNAVAILABLE" });
     expect(await readUsage(db, account.id, cutover)).toMatchObject({ plan: "explorer", available: 545 });
     await expect(draft(account.id, project.id, cutover)).rejects.toMatchObject({ code: "PLAN_LIMIT_REACHED" });
-    expect(await db.select().from(universes).where(eq(universes.ownerUserId, account.id))).toHaveLength(2);
+    expect(await db.select().from(universes).where(eq(universes.ownerUserId, account.id))).toHaveLength(4);
   });
 
   it("refunds unused credits and does not return a refunded reservation to the balance", async () => {

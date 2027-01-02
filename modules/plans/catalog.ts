@@ -78,13 +78,13 @@ export type Plan = {
 };
 
 const explorer: PlanLimits = {
-  universes: 1,
-  characters: 3,
-  locations: 3,
-  stories: 1,
+  universes: 3,
+  characters: 5,
+  locations: 5,
+  stories: 3,
   scenes: 10,
   shots: 10,
-  storageBytes: 250_000_000,
+  storageBytes: 500_000_000,
   versions: 2,
   jobs: 1,
   credits: 45,
@@ -114,7 +114,7 @@ const explorer: PlanLimits = {
 
 const starter: PlanLimits = {
   ...explorer,
-  universes: 3,
+  universes: 5,
   characters: 10,
   locations: 10,
   stories: 5,

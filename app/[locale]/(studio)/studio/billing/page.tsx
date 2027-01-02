@@ -159,8 +159,11 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                 />
               </div>
               <span className={css.kpiMeta}>
-                {isId ? "Batas karakter" : "Character limit"}:{" "}
-                {limits ? `${format.number(limits.characters)} ${isId ? "/ dunia" : "/ world"}` : "—"}
+                {limits
+                  ? isId
+                    ? `${format.number(limits.characters)} karakter · ${format.number(limits.locations)} lokasi · ${format.number(limits.stories)} cerita / dunia`
+                    : `${format.number(limits.characters)} characters · ${format.number(limits.locations)} places · ${format.number(limits.stories)} stories / world`
+                  : "—"}
               </span>
             </dd>
           </div>
@@ -266,6 +269,12 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                     <div className={css.planSpecRow}>
                       <dt>{isId ? "Dunia kreatif" : "Creative worlds"}</dt>
                       <dd>{format.number(plan.limits.universes)}</dd>
+                    </div>
+                    <div className={css.planSpecRow}>
+                      <dt>{isId ? "Karakter · lokasi · cerita" : "Cast · places · stories"}</dt>
+                      <dd>
+                        {format.number(plan.limits.characters)} · {format.number(plan.limits.locations)} · {format.number(plan.limits.stories)}
+                      </dd>
                     </div>
                     <div className={css.planSpecRow}>
                       <dt>{isId ? "Penyimpanan" : "Storage"}</dt>

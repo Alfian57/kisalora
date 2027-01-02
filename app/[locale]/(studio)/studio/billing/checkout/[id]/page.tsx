@@ -9,11 +9,14 @@ import { requireAccount } from "@/lib/auth/session";
 import { ApiError } from "@/lib/api-error";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { checkoutStates } from "@/modules/billing/contracts";
+import { evaluateCheckoutRefundEligibility } from "@/modules/billing/refund-requests";
 import { readCheckout } from "@/modules/billing/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import css from "../../billing.module.css";
 import { checkoutName } from "../../checkout-name";
 import { BillingAction } from "../../billing-actions";
+import { RefundRequestFlow } from "../../refund-request-flow";
+import { RefundStatusCard } from "../../refund-status-card";
 
 export const instant = false;
 
@@ -30,10 +33,12 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
   const account = await requireAccount(locale);
   const key = z.uuid().safeParse(id);
   if (!key.success) notFound();
-  const intent = await readCheckout(getDatabase(), account.id, key.data).catch((error: unknown) => {
+  const db = getDatabase();
+  const intent = await readCheckout(db, account.id, key.data).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 404) notFound();
     throw error;
   });
+  const refundEligibility = await evaluateCheckoutRefundEligibility(db, account.id, intent.id);
   const state = z.enum(checkoutStates).parse(intent.status);
   const name = checkoutName(intent, { plan: pricing, pack: (code) => t(`packs.${code}`) });
   const expired = state === "PENDING" && intent.expiresAt <= new Date();
@@ -198,6 +203,26 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
 
         {intent.provider === "dodo" && state === "PENDING" && (
           <p className={css.checkoutNote}>{copy.paymentWebhookPending}</p>
+        )}
+
+        {refundEligibility.latestRequest && (
+          <RefundStatusCard
+            cancelLabel={copy.cancelCheckout}
+            copy={copy.refundStatus}
+            locale={isId ? "id" : "en"}
+            reasonsCopy={copy.refundReasons}
+            request={refundEligibility.latestRequest}
+          />
+        )}
+
+        {refundEligibility.canRequest && (
+          <RefundRequestFlow
+            copy={copy.refundFlow}
+            eligibility={refundEligibility}
+            locale={isId ? "id" : "en"}
+            productName={name}
+            reasonsCopy={copy.refundReasons}
+          />
         )}
       </section>
     </div>

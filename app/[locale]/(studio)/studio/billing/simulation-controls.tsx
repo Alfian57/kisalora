@@ -118,6 +118,12 @@ export async function BillingControls({
         { label: isId ? "Estimasi output" : "Est. output", value: estimatePlanOutputSummary(plan.limits.credits, plan.limits.creditPeriod, locale) },
         { label: landing.plans.worlds, value: format.number(plan.limits.universes) },
         { label: landing.plans.characters, value: `${format.number(plan.limits.characters)} ${isId ? "/ dunia" : "/ world"}` },
+        {
+          label: isId ? "Lokasi & cerita" : "Places & stories",
+          value: isId
+            ? `${format.number(plan.limits.locations)} lokasi · ${format.number(plan.limits.stories)} cerita`
+            : `${format.number(plan.limits.locations)} places · ${format.number(plan.limits.stories)} stories`,
+        },
         { label: landing.plans.storage, value: formatStorage(plan.limits.storageBytes) },
         {
           label: isId ? "Kolaborator" : "Collaborators",

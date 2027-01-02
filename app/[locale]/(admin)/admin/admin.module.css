@@ -2449,3 +2449,19 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   .accountStatusFilter { min-block-size: 44px; }
   .accountTable .iconActionBtn { min-block-size: 44px; min-inline-size: 44px; }
 }
+
+.refundHeaderBadges { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.refundMono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.78rem; overflow-wrap: anywhere; }
+.refundConfirmRow { display: flex; align-items: flex-start; gap: 10px; font-size: 0.85rem; line-height: 1.45; cursor: pointer; }
+.refundConfirmRow input { margin-top: 3px; accent-color: var(--studio-accent); }
+.refundRangeBtn { border: 1px solid var(--studio-border); background: transparent; color: var(--studio-muted); padding: 6px 10px; border-radius: 7px; font: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer; }
+.refundRangeBtn[data-active="true"] { border-color: var(--studio-accent); color: var(--studio-accent); background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel)); }
+.refundInsightsGrid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.refundBarsList { display: grid; gap: 12px; margin-top: 14px; }
+.refundBarRow { display: grid; gap: 5px; }
+.refundBarHead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.refundBarHead strong { color: var(--studio-text); font-weight: 600; }
+.refundBarHead span { color: var(--studio-muted); }
+.refundBarTrack { height: 7px; border-radius: 999px; background: var(--studio-raised); overflow: hidden; }
+.refundBarFill { display: block; height: 100%; border-radius: 999px; background: var(--studio-accent); }
+@media (max-width: 900px) { .refundInsightsGrid { grid-template-columns: 1fr; } }

@@ -233,7 +233,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:refund:en",
       title: "Refund & Cancellation Policy",
       source: "Refund Policy",
-      text: "All paid subscriptions and top-up packs are billed in USD through Dodo Payments (Merchant of Record). Cancel recurring renewal anytime from Studio Billing or the Dodo customer portal. Unused initial subscriptions and unopened credit top-up packs qualify for a 14-calendar-day refund—email support@kisalora.studio with your account email and Dodo invoice ID.",
+      text: "All paid subscriptions and top-up packs are billed in USD through Dodo Payments (Merchant of Record). Cancel recurring renewal anytime from Studio Billing or the Dodo customer portal. Unused initial subscriptions and unopened credit top-up packs qualify for a 14-calendar-day refund—open the settled transaction in Studio Billing and choose \"Need help with this charge?\" to submit a guided request (or email support@kisalora.studio). Approved refunds return only to the original payment method in 3–15 business days, and bank tracking references (ARN/STAN/RRN) appear on the transaction detail page once issued.",
       href: "/en/refund-policy",
       locale: "en",
       topic: "faq",
@@ -243,7 +243,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:refund:id",
       title: "Kebijakan Refund & Pembatalan",
       source: "Kebijakan Refund",
-      text: "Semua langganan berbayar dan paket top-up ditagih dalam USD melalui Dodo Payments (Merchant of Record). Perpanjangan otomatis dapat dibatalkan kapan saja di Tagihan Studio atau portal pelanggan Dodo. Langganan awal maupun paket top-up yang belum digunakan memenuhi syarat refund dalam 14 hari kalender—kirim email ke support@kisalora.studio dengan email akun dan ID faktur Dodo.",
+      text: "Semua langganan berbayar dan paket top-up ditagih dalam USD melalui Dodo Payments (Merchant of Record). Perpanjangan otomatis dapat dibatalkan kapan saja di Tagihan Studio atau portal pelanggan Dodo. Langganan awal maupun paket top-up yang belum digunakan memenuhi syarat refund dalam 14 hari kalender—buka transaksi yang sudah selesai di Tagihan Studio lalu pilih \"Butuh bantuan dengan transaksi ini?\" untuk mengajukan permintaan terpandu (atau email support@kisalora.studio). Refund yang disetujui hanya kembali ke metode pembayaran awal dalam 3–15 hari kerja, dan referensi pelacakan bank (ARN/STAN/RRN) tampil di detail transaksi setelah diterbitkan.",
       href: "/id/refund-policy",
       locale: "id",
       topic: "faq",
@@ -493,11 +493,15 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
             ? "AI Auto Caption tersedia"
             : "AI Auto Caption khusus paket berbayar";
 
+          const storageLabel = effectiveLimits.storageBytes < 1e9
+            ? `${Math.round(effectiveLimits.storageBytes / 1e6)} MB`
+            : `${Number((effectiveLimits.storageBytes / 1e9).toFixed(1))} GB`;
+
           chunks.push({
             id: `plan:${plan.code}:en`,
             title: `${planName} Plan (${priceEn})`,
             source: "Plans & Credits",
-            text: `${effectiveLimits.credits} AI credits, up to ${effectiveLimits.universes} projects, ${effectiveLimits.characters} characters per project, ${effectiveLimits.stories} stories, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
+            text: `${effectiveLimits.credits} AI credits, ${storageLabel} storage, up to ${effectiveLimits.universes} projects, ${effectiveLimits.characters} characters, ${effectiveLimits.locations} locations, and ${effectiveLimits.stories} stories per project, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
             href: "/en/studio/billing",
             locale: "en",
             topic: "plans",
@@ -507,7 +511,7 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
             id: `plan:${plan.code}:id`,
             title: `Paket ${planName} (${priceId})`,
             source: "Paket & Kredit",
-            text: `${effectiveLimits.credits} kredit AI, hingga ${effectiveLimits.universes} proyek, ${effectiveLimits.characters} karakter per proyek, ${effectiveLimits.stories} cerita, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
+            text: `${effectiveLimits.credits} kredit AI, penyimpanan ${storageLabel}, hingga ${effectiveLimits.universes} proyek, ${effectiveLimits.characters} karakter, ${effectiveLimits.locations} lokasi, dan ${effectiveLimits.stories} cerita per proyek, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
             href: "/id/studio/billing",
             locale: "id",
             topic: "plans",

@@ -36,6 +36,15 @@ import type {
 import type { CameraAngleMode, CameraAnglePreset } from "@/modules/story/camera-angles";
 import type { UserTourState } from "@/modules/universe/tours";
 import type { McpScope } from "@/modules/mcp/types";
+import type {
+  RefundAlternativeAction,
+  RefundEligibilitySnapshot,
+  RefundEligibilityTier,
+  RefundNetworkReferenceType,
+  RefundReasonCategory,
+  RefundRequestStatus,
+  RefundRetentionEventType,
+} from "@/modules/billing/refund-contracts";
 
 export type ContextSourceRef = {
   kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference";
@@ -1392,6 +1401,64 @@ export const billingReviews = pgTable("billing_reviews", {
     (${table.resolvedAt} IS NULL AND ${table.resolvedBy} IS NULL AND ${table.resolution} IS NULL) OR
     (${table.resolvedAt} IS NOT NULL AND ${table.resolvedBy} IS NOT NULL AND ${table.resolution} IS NOT NULL)
   `),
+]);
+
+export const refundRequests = pgTable("refund_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
+  checkoutIntentId: uuid("checkout_intent_id").notNull().references(() => checkoutIntents.id),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  providerPaymentId: varchar("provider_payment_id", { length: 80 }),
+  grantId: uuid("grant_id").references(() => creditGrants.id),
+  status: varchar("status", { length: 24 }).$type<RefundRequestStatus>().notNull().default("PENDING_REVIEW"),
+  reasonCategory: varchar("reason_category", { length: 40 }).$type<RefundReasonCategory>().notNull(),
+  reasonDetails: varchar("reason_details", { length: 1000 }).notNull(),
+  eligibilityTier: varchar("eligibility_tier", { length: 32 }).$type<RefundEligibilityTier>().notNull(),
+  eligibilitySnapshot: jsonb("eligibility_snapshot").$type<RefundEligibilitySnapshot>().notNull(),
+  dodoRefundId: varchar("dodo_refund_id", { length: 80 }),
+  refundedAmountCents: integer("refunded_amount_cents"),
+  refundFeeCents: integer("refund_fee_cents"),
+  currency: varchar("currency", { length: 8 }).notNull().default("USD"),
+  networkReference: varchar("network_reference", { length: 120 }),
+  networkReferenceType: varchar("network_reference_type", { length: 40 }).$type<RefundNetworkReferenceType>(),
+  networkReferenceUpdatedAt: time("network_reference_updated_at"),
+  providerFailureCode: varchar("provider_failure_code", { length: 64 }),
+  providerFailureMessage: varchar("provider_failure_message", { length: 500 }),
+  reviewedBy: uuid("reviewed_by").references(() => user.id),
+  reviewedAt: time("reviewed_at"),
+  adminDecisionNote: varchar("admin_decision_note", { length: 500 }),
+  completedAt: time("completed_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("refund_requests_active_intent_uidx").on(table.checkoutIntentId)
+    .where(sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED_PROCESSING', 'REFUNDED')`),
+  index("refund_requests_owner_created_idx").on(table.ownerUserId, table.createdAt),
+  index("refund_requests_status_created_idx").on(table.status, table.createdAt),
+  index("refund_requests_reason_created_idx").on(table.reasonCategory, table.createdAt),
+  index("refund_requests_provider_payment_idx").on(table.providerPaymentId),
+  index("refund_requests_dodo_refund_idx").on(table.dodoRefundId),
+  check("refund_requests_payment_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
+  check("refund_requests_status_check", sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED_PROCESSING', 'REFUNDED', 'REJECTED', 'FAILED', 'WITHDRAWN')`),
+  check("refund_requests_eligibility_check", sql`${table.eligibilityTier} IN ('STANDARD_ELIGIBLE', 'EXCEPTION_REVIEW_ONLY')`),
+]);
+
+export const refundRetentionEvents = pgTable("refund_retention_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
+  checkoutIntentId: uuid("checkout_intent_id").notNull().references(() => checkoutIntents.id),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  eventType: varchar("event_type", { length: 24 }).$type<RefundRetentionEventType>().notNull(),
+  reasonCategory: varchar("reason_category", { length: 40 }).$type<RefundReasonCategory>(),
+  alternativeAction: varchar("alternative_action", { length: 32 }).$type<RefundAlternativeAction>(),
+  refundRequestId: uuid("refund_request_id").references(() => refundRequests.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (table) => [
+  index("refund_retention_events_created_idx").on(table.createdAt),
+  index("refund_retention_events_reason_idx").on(table.reasonCategory, table.createdAt),
+  index("refund_retention_events_owner_intent_idx").on(table.ownerUserId, table.checkoutIntentId),
+  check("refund_retention_events_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
+  check("refund_retention_events_type_check", sql`${table.eventType} IN ('FLOW_OPENED', 'REASON_SELECTED', 'ALTERNATIVE_CHOSEN', 'REQUEST_SUBMITTED')`),
 ]);
 
 export const appSettings = pgTable("app_settings", {

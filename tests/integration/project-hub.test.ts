@@ -197,22 +197,28 @@ describe("private project hub preferences with PostgreSQL", () => {
 
   it("permanently deletes projects and immediately releases project quota so a new project can be created", async () => {
     const { account, project } = await fixture(setup.db);
-    // Explorer plan allows 1 project; creating a second fails before deletion.
-    await expect(createUniverse(account.id, {
+    // Explorer plan allows 3 projects; creating 2 more fills the cap and a 4th fails before deletion.
+    await createUniverse(account.id, {
       name: "Second project", description: "", genre: "", projectLanguage: "id", template: "blank",
+    });
+    await createUniverse(account.id, {
+      name: "Third project", description: "", genre: "", projectLanguage: "id", template: "blank",
+    });
+    await expect(createUniverse(account.id, {
+      name: "Fourth project", description: "", genre: "", projectLanguage: "id", template: "blank",
     })).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
 
-    // Deleting the existing project removes it and frees the quota immediately.
+    // Deleting an existing project removes it and frees the quota immediately.
     await deleteUniverse(account.id, project.id);
     const usageAfterDelete = await readUsage(setup.db, account.id);
-    expect(usageAfterDelete.projectCount).toBe(0);
+    expect(usageAfterDelete.projectCount).toBe(2);
 
     const created = await createUniverse(account.id, {
       name: "Replacement project", description: "", genre: "", projectLanguage: "id", template: "blank",
     });
     expect(created.name).toBe("Replacement project");
     const usageAfterCreate = await readUsage(setup.db, account.id);
-    expect(usageAfterCreate.projectCount).toBe(1);
+    expect(usageAfterCreate.projectCount).toBe(3);
   });
 
   it("handles folder naming, case-insensitive duplicates, deletion, and per-account references", async () => {

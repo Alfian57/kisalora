@@ -1,18 +1,18 @@
 # Plans, Pricing & Quotas (canonical)
 
-**Status:** owner-approved launch baseline (v3 — 2026-12-31 official provider pricing verification + credit quota recalibration + Explorer end-to-end trial + unlimited exports + all-plan top-ups). USD billing for both locales (with clean `.000` IDR psychological display anchors on `/id`), supporting **Monthly and Annual billing** with safe monthly credit drips on annual subscriptions.
+**Status:** owner-approved launch baseline (v4 — 2027-01-02 Option B quota expansion: Explorer 500 MB / 3 projects / 5 characters / 5 locations / 3 stories, Starter 5 projects; built on 2026-12-31 official provider pricing verification + credit quota recalibration + Explorer end-to-end trial + unlimited exports + all-plan top-ups). USD billing for both locales (with clean `.000` IDR psychological display anchors on `/id`), supporting **Monthly and Annual billing** with safe monthly credit drips on annual subscriptions.
 
 | Plan | Explorer | Starter | Creator ⭐ | Studio |
 |---|---:|---:|---:|---:|
 | Monthly USD | 0 | 12.99 | 29.99 | 79.99 |
 | Annual USD (effective/mo) | 0 | 119.88 ($9.99/mo) | 287.88 ($23.99/mo) | 767.88 ($63.99/mo) |
-| Creative universes (account total, including archived retained) | 1 | 3 | 10 | 30 |
-| Characters per universe | 3 | 10 | 30 | 100 |
-| Locations per universe | 3 | 10 | 30 | 100 |
-| Stories per universe | 1 | 5 | 15 | 50 |
+| Creative universes (account total, including archived retained) | 3 | 5 | 10 | 30 |
+| Characters per universe | 5 | 10 | 30 | 100 |
+| Locations per universe | 5 | 10 | 30 | 100 |
+| Stories per universe | 3 | 5 | 15 | 50 |
 | Scenes per story | 10 | 50 | 150 | 300 |
 | Shots per scene | 10 | 15 | 30 | 50 |
-| Storage total (decimal bytes) | 250 MB | 2 GB | 8 GB | 25 GB |
+| Storage total (decimal bytes) | 500 MB | 2 GB | 8 GB | 25 GB |
 | Versions per logical asset (retained) | 2 | 5 | 15 | 30 |
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
 | AI credits | 45 one time | 800/month | 2,200/month | 6,200/month |

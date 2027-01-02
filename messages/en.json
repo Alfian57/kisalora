@@ -193,7 +193,7 @@
       "notIncluded": "Not included",
       "basic": "Basic",
       "advanced": "Advanced",
-      "explorer": "Test the full cast → storyboard → 4s draft clip flow with 45 welcome credits.",
+      "explorer": "Build up to 3 projects (500 MB) and test the full cast → storyboard → 4s draft clip flow with 45 welcome credits.",
       "starter": "800 monthly credits for solo creators shipping 2–3 short episodes a month.",
       "creator": "2,200 monthly credits, advanced continuity, and priority queue for weekly channels.",
       "studio": "6,200 monthly credits, Veo 3.1 Studio cinema tier, and 10 team seats.",
@@ -209,7 +209,7 @@
       "description": "Quick answers covering the studio workflow, AI credits, character continuity, and episode exports.",
       "cards": {
         "explorerTitle": "Start free with Explorer",
-        "explorerBody": "Build one world, design characters, and plan your storyboard with no card required.",
+        "explorerBody": "Build up to 3 worlds with 500 MB storage, design up to 5 characters & 5 places per project, and plan storyboards—no card required.",
         "supportTitle": "Still have a question?",
         "supportBody": "Read the full guide on our support page or ask the chat assistant in the bottom corner."
       },
@@ -220,7 +220,7 @@
         },
         {
           "question": "What can I create for free?",
-          "answer": "With Explorer, you can build one series project in any genre, design up to 3 characters and 3 locations, upload your own references, plan storyboards, run the complete AI workflow with 45 one-time welcome credits (enough for a 2K Master Character Sheet, a 4–6 shot Storyboard Contact Sheet, and a 4-second 720p AI draft video trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, 800–6,200 monthly AI credits, more projects, full reference kits, and AI Auto Caption."
+          "answer": "With Explorer, you can build up to 3 series projects in any genre with 500 MB storage, design up to 5 characters, 5 locations, and 3 stories per project, upload your own references, plan storyboards, run the complete AI workflow with 45 one-time welcome credits (enough for a 2K Master Character Sheet, a 4–6 shot Storyboard Contact Sheet, and a 4-second 720p AI draft video trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, 800–6,200 monthly AI credits, more projects and storage, full reference kits, and AI Auto Caption."
         },
         {
           "question": "Can I bring assets from outside Kisalora?",
@@ -812,7 +812,15 @@
       "team_invitation_accepted": "Team invitation accepted",
       "team_invitation_revoked": "Team invitation revoked",
       "team_member_role_updated": "Team member role updated",
-      "team_member_removed": "Team member removed"
+      "team_member_removed": "Team member removed",
+      "billing_refund_request_created": "Refund request created",
+      "billing_refund_request_withdrawn": "Refund request withdrawn",
+      "billing_refund_request_approved": "Refund request approved",
+      "billing_refund_request_rejected": "Refund request rejected",
+      "billing_refund_request_failed": "Refund request failed at provider",
+      "billing_refund_request_submitted_to_provider": "Refund submitted to provider",
+      "billing_refund_request_webhook_succeeded": "Refund succeeded (webhook)",
+      "billing_refund_request_webhook_failed": "Refund failed (webhook)"
     },
     "auditEntities": {
       "plan": "Plan",
@@ -839,7 +847,8 @@
       "team": "Team",
       "export_job": "Data export",
       "generation_job": "Generation job",
-      "unknown": "System"
+      "unknown": "System",
+      "refund_request": "Refund request"
     },
     "globalSearch": "Search pages or accounts",
     "searchPages": "Pages",
@@ -1150,6 +1159,74 @@
       "invalidInput": "Check the required fields and try again.",
       "deleted": "Deleted",
       "registrationTab": "Registration"
+    },
+    "refunds": {
+      "reviewsTab": "Billing Reviews",
+      "queueTab": "Refund Requests",
+      "insightsTab": "Refund Insights",
+      "queueDescription": "Review user refund requests, issue Dodo Payments refunds, and sync bank tracking references (ARN/STAN/RRN).",
+      "insightsDescription": "Monitor why users request refunds, how many accept alternatives, and total refunded volume.",
+      "filterStatus": "Filter by status",
+      "allStatuses": "All statuses",
+      "filterReason": "Filter by reason",
+      "allReasons": "All reasons",
+      "filterEligibility": "Filter by eligibility",
+      "allEligibility": "All tiers",
+      "searchPlaceholder": "Search email or payment ID...",
+      "eligibleShort": "Standard",
+      "exceptionShort": "Exception",
+      "productAndAmount": "Product & amount",
+      "usageAndAge": "Usage & age",
+      "userMessage": "User message",
+      "providerPaymentId": "Provider payment ID",
+      "working": "Working...",
+      "syncReference": "Sync ARN / status",
+      "syncedToast": "Refund status and tracking reference synced.",
+      "syncFailed": "Could not sync refund status right now.",
+      "retryOrReject": "Retry or reject",
+      "reviewAction": "Review request",
+      "emptyTitle": "No refund requests",
+      "emptyDescription": "Requests matching your current filters will appear here.",
+      "emptyInsightsDescription": "No refund submissions were recorded for the selected time range.",
+      "decisionDialogTitle": "Decide refund request",
+      "decisionLabel": "Decision",
+      "decisionApprove": "Approve & issue refund",
+      "decisionReject": "Reject request",
+      "decisionNoteLabel": "Admin note (visible to user)",
+      "decisionNotePlaceholder": "Explain the approval or rejection clearly (minimum 8 characters)...",
+      "noteTooShort": "Decision note must be at least 8 characters.",
+      "confirmRequired": "Please confirm issuing the refund.",
+      "approveConfirmMock": "I confirm this simulated mock refund will mark the request refunded, revoke unspent credits, and end linked access.",
+      "approveConfirmLive": "I confirm issuing a real Dodo Payments refund to the customer's original payment method (draws from Dodo wallet balance).",
+      "cancel": "Cancel",
+      "approvedToast": "Refund approval processed.",
+      "rejectedToast": "Refund request rejected.",
+      "decisionFailed": "Could not process decision.",
+      "rangeLabel": "Time range",
+      "exportCsv": "Export CSV Refunds",
+      "kpiFlowsOpened": "Flows opened",
+      "kpiReasonsSelected": "reasons selected",
+      "kpiSaved": "Retention save rate",
+      "kpiAlternativesChosen": "chose alternative",
+      "kpiSubmitted": "Requests submitted",
+      "kpiRefunded": "Total refunded",
+      "kpiApproved": "approved",
+      "kpiPending": "Pending review",
+      "reasonsBreakdownTitle": "Refund reasons breakdown",
+      "reasonsBreakdownSub": "Submitted requests compared with retention flow selections in this range.",
+      "mentionsLabel": "flow mentions",
+      "alternativesTitle": "Alternatives chosen",
+      "alternativesSub": "Actions taken by users before submitting a refund request.",
+      "altCancelAutoRenew": "Canceled auto-renew instead",
+      "altSupportTicket": "Opened support ticket",
+      "altKeepPlan": "Kept current plan",
+      "altViewGuide": "Viewed guide",
+      "recentFeedbackTitle": "Recent user feedback",
+      "colDate": "Date",
+      "colUser": "Account",
+      "colFeedback": "Explanation",
+      "colStatus": "Status",
+      "colAmount": "Amount"
     }
   },
   "generation": {
@@ -1439,7 +1516,123 @@
     "emptyDescription": "Credit grants, reservations, and usage will appear here.",
     "billingInfo": "Billing mode details",
     "currencyInfo": "Currency estimate details",
-    "actionColumn": "Action"
+    "actionColumn": "Action",
+    "refundReasons": {
+      "ai_quality_mismatch": {
+        "label": "AI output quality didn't match expectations",
+        "hint": "Images, videos, or voices looked or sounded off",
+        "solution": "Prompt references, visual style guides, and model selection strongly affect consistency. Our support team can review one sample prompt with you or help pick the best model for your scene before you give up on the project."
+      },
+      "studio_too_complex": {
+        "label": "Studio felt confusing or hard to navigate",
+        "hint": "Needed help setting up worlds, characters, or timelines",
+        "solution": "Kisalora bundles universe building, asset curation, and storyboarding in one workspace. Our team can share a step-by-step setup guide or walk through your first scene so you don't waste credits."
+      },
+      "wrong_plan_selected": {
+        "label": "I picked the wrong plan or billing cycle",
+        "hint": "Meant to choose a different tier, interval, or top-up pack",
+        "solution": "If you only want to stop future renewals while keeping what you already paid for, canceling auto-renew is faster and avoids losing your remaining credits or current access."
+      },
+      "too_expensive": {
+        "label": "Budget or pricing concern",
+        "hint": "Need to pause spending or switch to a lighter tier",
+        "solution": "You can cancel auto-renew right now to keep your remaining period active with zero future charges, and drop down to Explorer (3 projects, 500 MB free) whenever the cycle ends."
+      },
+      "missing_feature": {
+        "label": "A feature I needed is missing",
+        "hint": "Workflow gap, export option, or specific model",
+        "solution": "Tell our team what workflow or model you're trying to run—many requests are already on the roadmap or achievable through an existing setting or MCP tool."
+      },
+      "duplicate_or_billing_error": {
+        "label": "Duplicate charge or billing error",
+        "hint": "Charged twice or unexpected amount on statement",
+        "solution": "Please share the details so our billing team can verify the payment ID against Dodo Payments right away. Duplicate or erroneous charges are prioritized during review."
+      },
+      "technical_issue": {
+        "label": "Technical bug or failed generations",
+        "hint": "Errors, stuck jobs, or broken playback",
+        "solution": "Failed generations automatically release reserved credits once settled. Opening a support ticket lets us inspect the exact job ID and compensate any genuine platform defect quickly."
+      },
+      "other": {
+        "label": "Another reason",
+        "hint": "Something else not listed above",
+        "solution": "We'd genuinely like to help before reversing your purchase. Reach out to support if there's an issue we can resolve, or continue below to submit your request for manual review."
+      }
+    },
+    "refundStatus": {
+      "title": "Refund request status",
+      "reasonLabel": "Reason",
+      "eligibilityLabel": "Review tier",
+      "eligibilityStandard": "Standard eligible (≤14d, unused)",
+      "eligibilityException": "Exception review",
+      "refundIdLabel": "Dodo refund ID",
+      "processedAtLabel": "Processed at",
+      "originalMethodNotice": "Approved refunds always return to your original payment method in USD—bank selection is not supported. Typical arrival is 3–15 business days depending on your bank or card issuer.",
+      "adminNoteLabel": "Review note",
+      "referenceCopied": "Bank tracking reference copied.",
+      "copyFailed": "Could not copy reference.",
+      "syncFailed": "Could not check tracking reference right now.",
+      "referenceUpdated": "Bank tracking reference is now available.",
+      "referenceStillPending": "Your bank has not issued the tracking reference yet. Please check again in 1–3 business days.",
+      "withdrawFailed": "Could not withdraw refund request.",
+      "withdrawnDone": "Refund request withdrawn.",
+      "copied": "Copied",
+      "copy": "Copy",
+      "referencePending": "Not issued yet (usually 1–3 business days after refund completes).",
+      "referenceHint": "Share this reference with your bank or card issuer if the refunded funds haven't appeared after 15 business days.",
+      "checkingReference": "Checking...",
+      "checkReference": "Check bank reference",
+      "withdrawAction": "Withdraw request",
+      "withdrawConfirm": "Withdraw this refund request? Your plan and credits will remain active.",
+      "states": {
+        "PENDING_REVIEW": "Pending review",
+        "APPROVED_PROCESSING": "Processing refund",
+        "REFUNDED": "Refunded",
+        "REJECTED": "Rejected",
+        "FAILED": "Provider failed",
+        "WITHDRAWN": "Withdrawn"
+      }
+    },
+    "refundFlow": {
+      "triggerLabel": "Need help with this charge?",
+      "step1Title": "Tell us what went wrong",
+      "step2Title": "Options before you request a refund",
+      "step3Title": "Confirm refund request",
+      "stepCounter": "Step {step} of 3 · {product}",
+      "step1Lead": "Before we open a refund review, pick the main reason so we can offer the fastest solution.",
+      "selectReasonError": "Please choose a reason to continue.",
+      "cancel": "Cancel",
+      "nextStep": "Continue",
+      "back": "Back",
+      "working": "Working...",
+      "solutionHeading": "Suggested fix for this issue",
+      "cancelAutoRenewInstead": "Cancel auto-renew instead",
+      "cancelAutoRenewDone": "Auto-renew canceled. You keep full access until the current period ends.",
+      "cancelAutoRenewFailed": "Could not cancel auto-renew right now.",
+      "openSupportInstead": "Ask support team",
+      "keepPlanButton": "Keep my plan",
+      "keptPlanToast": "Glad to keep building with you.",
+      "eligibleBadge": "Eligible for standard 14-day review",
+      "exceptionBadge": "Outside standard policy (exception review only)",
+      "daysLabel": "Time since purchase",
+      "daysValue": "{days} / {window} days",
+      "creditsUsageLabel": "Credits used from this purchase",
+      "eligibleDescription": "This purchase is within 14 calendar days and unused. Our team will verify and process approved refunds back to your original payment method.",
+      "exceptionDescription": "This purchase is past 14 days or has already spent credits. You may still submit an exception request for manual review so we can resolve it fairly.",
+      "impactPlan": "If approved, paid subscription access linked to this charge ends immediately (your worlds and assets remain saved).",
+      "impactCredits": "Unspent credits from this purchase are revoked atomically once the refund completes.",
+      "impactPaymentMethod": "Funds always return to the original payment method in 3–15 business days. You cannot pick a different bank account.",
+      "continueToRefundForm": "Still want to request a refund",
+      "step3Lead": "Share context so our team can review this accurately.",
+      "detailsLabel": "Explain your request (minimum 20 characters)",
+      "detailsPlaceholder": "Describe what happened, any prompt/job IDs involved, or why the purchase did not fit your needs...",
+      "detailsTooShort": "Please enter at least 20 characters.",
+      "acknowledgeImpact": "I understand that an approved refund reverses the associated credits and plan access and returns funds only to the original payment method.",
+      "acknowledgeRequired": "Please confirm that you understand the refund impact.",
+      "submitRequest": "Submit refund request",
+      "submitFailed": "Could not submit refund request right now.",
+      "submittedToast": "Refund request submitted for team review."
+    }
   },
   "storyEditor": {
     "weather": "Weather",
@@ -1680,11 +1873,11 @@
           },
           "how-to-request": {
             "heading": "How to request a refund",
-            "body": "To submit a refund request, email support@kisalora.studio with the email address registered to your Kisalora account, your Dodo Payments invoice or transaction ID, the purchase date, and a brief explanation of your request. Our support team reviews refund inquiries within 1–2 business days."
+            "body": "You can submit a guided refund request directly from your transaction detail page in Studio Billing (open a settled payment and choose \"Need help with this charge?\")—or email support@kisalora.studio with your account email, Dodo Payments invoice or transaction ID, purchase date, and a brief explanation. Our billing team reviews every request within 1–2 business days."
           },
           "processing-times": {
             "heading": "Refund processing & entitlement reversal",
-            "body": "Approved refunds are processed through Dodo Payments back to your original payment method in USD. Depending on your bank or card issuer, refunded funds typically appear on your statement within 5–10 business days. When a refund is completed, the associated subscription tier or unspent credit balance is automatically reversed on your Kisalora account."
+            "body": "Approved refunds are issued through Dodo Payments back to your original payment method in USD (bank selection is not supported). Depending on your bank or card issuer, funds typically appear on your statement within 3–15 business days. Once Dodo assigns a bank tracking reference (ARN/STAN/RRN, usually 1–3 business days after completion), you can view and copy it directly on your transaction detail page. When completed, the associated subscription access or unspent credit balance is automatically reversed on your Kisalora account."
           }
         },
         "action": "Contact billing support"

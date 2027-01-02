@@ -174,6 +174,9 @@ describe("plans/catalog", () => {
       const curr = plansCatalog[i];
       expect(curr.priceCents).toBeGreaterThan(prev.priceCents);
       expect(curr.limits.universes).toBeGreaterThanOrEqual(prev.limits.universes);
+      expect(curr.limits.characters).toBeGreaterThanOrEqual(prev.limits.characters);
+      expect(curr.limits.locations).toBeGreaterThanOrEqual(prev.limits.locations);
+      expect(curr.limits.stories).toBeGreaterThanOrEqual(prev.limits.stories);
       expect(curr.limits.credits).toBeGreaterThanOrEqual(prev.limits.credits);
       expect(curr.limits.storageBytes).toBeGreaterThanOrEqual(prev.limits.storageBytes);
       expect(curr.limits.jobs).toBeGreaterThanOrEqual(prev.limits.jobs);
@@ -182,6 +185,24 @@ describe("plans/catalog", () => {
         expect(curr.limits.renders).toBeGreaterThanOrEqual(prev.limits.renders);
       }
     }
+  });
+
+  it("matches Option B Explorer and Starter project, storage, and text-entity limits", () => {
+    const byCode = Object.fromEntries(plansCatalog.map((p) => [p.code, p.limits]));
+    expect(byCode.explorer).toMatchObject({
+      universes: 3,
+      storageBytes: 500_000_000,
+      characters: 5,
+      locations: 5,
+      stories: 3,
+    });
+    expect(byCode.starter).toMatchObject({
+      universes: 5,
+      storageBytes: 2_000_000_000,
+      characters: 10,
+      locations: 10,
+      stories: 5,
+    });
   });
 
   it("applies safe defaults in planLimits and rejects negative or fractional counts", () => {

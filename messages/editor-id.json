@@ -491,7 +491,7 @@
   "audioVolumeEnvelope": "Keyframe amplop volume",
   "watermarked": "Watermark Kisalora",
   "upgradeForCleanExport": "Upgrade untuk ekspor 1080p tanpa watermark",
-  "watermarkFreeNotice": "Ekspor gratis Explorer menyertakan watermark Kisalora di pojok kanan atas (720p, maksimal 30 detik).",
+  "watermarkFreeNotice": "Ekspor gratis Explorer menyertakan watermark Kisalora di pojok kanan atas (720p, durasi bebas).",
   "addVolumeKeyframe": "Tambah keyframe volume",
   "removeVolumeKeyframe": "Hapus keyframe volume",
   "exposure": "Eksposur",

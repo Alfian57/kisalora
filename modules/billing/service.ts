@@ -22,6 +22,7 @@ import {
   createDodoSession, dodoClient, dodoHostedUrl, dodoMode, mapDodoUpstreamError,
   productCode, unwrapDodoWebhook, validateDodoProduct, type DodoMode, type LocalVoucherDodoSpec,
 } from "./dodo-provider";
+import { syncRefundRequestFromDodoWebhookTx } from "./refund-webhook-sync";
 
 const MOCK_CHECKOUT_TTL_MS = 900_000; // 15 minutes
 export const DODO_CHECKOUT_TTL_MS = 24 * 3_600_000; // 24 hours (matches Dodo hosted session lifetime)
@@ -691,6 +692,10 @@ async function revokeAnnualDrippedGrants(
     }
   }
   return { anySpentOrReserved };
+}
+
+export async function executeMockRefundTx(tx: Transaction, intent: Intent, now: Date) {
+  return refund(tx, intent, now);
 }
 
 async function refund(tx: Transaction, intent: Intent, now: Date) {
@@ -2056,10 +2061,14 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
           }
         }
       } else if (event.type === "refund.succeeded") {
-        await holdRefundedCredits(tx, event.data.payment_id, mode, new Date(), {
+        const now = new Date();
+        await holdRefundedCredits(tx, event.data.payment_id, mode, now, {
           isPartial: event.data.is_partial === true,
           reasonCode: event.data.is_partial === true ? "PARTIAL_REFUND" : "REFUND_SPENT_CREDITS",
         });
+        await syncRefundRequestFromDodoWebhookTx(tx, mode, event.data as unknown as Parameters<typeof syncRefundRequestFromDodoWebhookTx>[2], "succeeded", now);
+      } else if (event.type === "refund.failed") {
+        await syncRefundRequestFromDodoWebhookTx(tx, mode, event.data as unknown as Parameters<typeof syncRefundRequestFromDodoWebhookTx>[2], "failed", new Date());
       } else if (event.type === "dispute.opened") {
         await holdRefundedCredits(tx, event.data.payment_id, mode, new Date(), { reasonCode: "DISPUTE_OPENED" });
       } else if (event.type === "dispute.lost") {

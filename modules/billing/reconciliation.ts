@@ -18,6 +18,7 @@ import {
   resolveDodoPaymentProduct,
 } from "./service";
 import { settleVoucherRedemption } from "./vouchers";
+import { reconcilePendingRefundReferences } from "./refund-requests";
 
 export const DODO_RECONCILIATION_SETTING_KEY = "dodo_reconciliation_status";
 
@@ -365,6 +366,9 @@ export async function reconcileDodoBilling(
       summary.errors += 1;
     }
   }
+
+  const refSync = await reconcilePendingRefundReferences(db, mode, now);
+  summary.errors += refSync.errors;
 
   await db
     .insert(appSettings)

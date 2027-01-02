@@ -37,6 +37,7 @@ const AUDIT_ENTITY_FILTERS = [
   "project_template",
   "credit_grant",
   "billing_review",
+  "refund_request",
   "portfolio_comment",
   "portfolio_report",
   "support_chat",

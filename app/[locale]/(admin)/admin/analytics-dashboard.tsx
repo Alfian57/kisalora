@@ -107,6 +107,9 @@ export function AdminAnalyticsDashboard({
             <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=revenue`}>
               <Icon name="download" size={14} />CSV {isId ? "Pendapatan" : "Revenue"}
             </a>
+            <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=refunds`}>
+              <Icon name="download" size={14} />CSV Refund
+            </a>
           </>
         )}
       />

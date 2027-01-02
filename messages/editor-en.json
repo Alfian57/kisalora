@@ -491,7 +491,7 @@
   "audioVolumeEnvelope": "Volume envelope keyframes",
   "watermarked": "Kisalora watermark",
   "upgradeForCleanExport": "Upgrade for watermark-free 1080p exports",
-  "watermarkFreeNotice": "Free Explorer exports include a top-right Kisalora watermark (720p, up to 30 seconds).",
+  "watermarkFreeNotice": "Free Explorer exports include a top-right Kisalora watermark (720p, unlimited duration).",
   "addVolumeKeyframe": "Add volume keyframe",
   "removeVolumeKeyframe": "Remove volume keyframe",
   "exposure": "Exposure",

@@ -193,7 +193,7 @@
       "notIncluded": "Tidak termasuk",
       "basic": "Dasar",
       "advanced": "Lanjutan",
-      "explorer": "Uji alur penuh karakter → storyboard → klip draf 4 dtk dengan 45 kredit sambutan.",
+      "explorer": "Bangun hingga 3 proyek (500 MB) dan uji alur penuh karakter → storyboard → klip draf 4 dtk dengan 45 kredit sambutan.",
       "starter": "800 kredit/bln untuk kreator solo yang merilis 2–3 episode pendek per bulan.",
       "creator": "2.200 kredit/bln, kontinuitas lanjutan, dan antrean prioritas untuk kanal mingguan.",
       "studio": "6.200 kredit/bln, kelas sinema Veo 3.1 Studio, dan 10 kursi tim.",
@@ -209,7 +209,7 @@
       "description": "Ringkasan cepat tentang alur kerja studio, kredit AI, kontinuitas karakter, dan ekspor episode.",
       "cards": {
         "explorerTitle": "Mulai gratis dengan Explorer",
-        "explorerBody": "Bangun satu dunia, rancang karakter, dan susun storyboard tanpa kartu kredit.",
+        "explorerBody": "Bangun hingga 3 dunia dengan penyimpanan 500 MB, rancang hingga 5 karakter & 5 lokasi per proyek, dan susun storyboard tanpa kartu kredit.",
         "supportTitle": "Masih ada pertanyaan lain?",
         "supportBody": "Baca panduan lengkap di halaman dukungan atau tanya asisten chat di pojok kanan bawah."
       },
@@ -220,7 +220,7 @@
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
-          "answer": "Dengan Explorer, kamu bisa membangun satu proyek serial untuk genre apa pun, merancang hingga 3 karakter dan 3 lokasi, mengunggah referensi sendiri, menyusun storyboard, menjalankan alur penuh AI dengan 45 kredit sambutan sekali pakai (cukup untuk 1 Master Character Sheet 2K, 1 Storyboard Contact Sheet 4–6 shot, dan 1× uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, 800–6.200 kredit AI bulanan, lebih banyak proyek, kit referensi lengkap, serta AI Auto Caption."
+          "answer": "Dengan Explorer, kamu bisa membangun hingga 3 proyek serial untuk genre apa pun dengan penyimpanan 500 MB, merancang hingga 5 karakter, 5 lokasi, dan 3 cerita per proyek, mengunggah referensi sendiri, menyusun storyboard, menjalankan alur penuh AI dengan 45 kredit sambutan sekali pakai (cukup untuk 1 Master Character Sheet 2K, 1 Storyboard Contact Sheet 4–6 shot, dan 1× uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, 800–6.200 kredit AI bulanan, lebih banyak proyek dan penyimpanan, kit referensi lengkap, serta AI Auto Caption."
         },
         {
           "question": "Bisakah saya membawa aset dari luar Kisalora?",
@@ -812,7 +812,15 @@
       "team_invitation_accepted": "Undangan tim diterima",
       "team_invitation_revoked": "Undangan tim dibatalkan",
       "team_member_role_updated": "Peran anggota tim diperbarui",
-      "team_member_removed": "Anggota tim dihapus"
+      "team_member_removed": "Anggota tim dihapus",
+      "billing_refund_request_created": "Permintaan refund dibuat",
+      "billing_refund_request_withdrawn": "Permintaan refund dibatalkan",
+      "billing_refund_request_approved": "Permintaan refund disetujui",
+      "billing_refund_request_rejected": "Permintaan refund ditolak",
+      "billing_refund_request_failed": "Permintaan refund gagal di penyedia",
+      "billing_refund_request_submitted_to_provider": "Refund dikirim ke penyedia",
+      "billing_refund_request_webhook_succeeded": "Refund berhasil (webhook)",
+      "billing_refund_request_webhook_failed": "Refund gagal (webhook)"
     },
     "auditEntities": {
       "plan": "Paket",
@@ -839,7 +847,8 @@
       "team": "Tim",
       "export_job": "Ekspor data",
       "generation_job": "Tugas generasi",
-      "unknown": "Sistem"
+      "unknown": "Sistem",
+      "refund_request": "Permintaan refund"
     },
     "globalSearch": "Cari halaman atau akun",
     "searchPages": "Halaman",
@@ -1150,6 +1159,74 @@
       "invalidInput": "Periksa kolom yang wajib diisi dan coba lagi.",
       "deleted": "Dihapus",
       "registrationTab": "Pendaftaran"
+    },
+    "refunds": {
+      "reviewsTab": "Peninjauan Tagihan",
+      "queueTab": "Permintaan Refund",
+      "insightsTab": "Analitik Refund",
+      "queueDescription": "Tinjau permintaan refund pengguna, proses refund via Dodo Payments, dan sinkronkan referensi pelacakan bank (ARN/STAN/RRN).",
+      "insightsDescription": "Pantau alasan pengguna meminta refund, efektivitas retensi, serta total nilai refund.",
+      "filterStatus": "Filter status",
+      "allStatuses": "Semua status",
+      "filterReason": "Filter alasan",
+      "allReasons": "Semua alasan",
+      "filterEligibility": "Filter kelayakan",
+      "allEligibility": "Semua kategori",
+      "searchPlaceholder": "Cari email atau ID pembayaran...",
+      "eligibleShort": "Standar",
+      "exceptionShort": "Khusus",
+      "productAndAmount": "Produk & nominal",
+      "usageAndAge": "Pemakaian & usia",
+      "userMessage": "Pesan pengguna",
+      "providerPaymentId": "ID pembayaran penyedia",
+      "working": "Memproses...",
+      "syncReference": "Sinkronkan ARN / status",
+      "syncedToast": "Status refund dan referensi bank disinkronkan.",
+      "syncFailed": "Gagal menyinkronkan status refund saat ini.",
+      "retryOrReject": "Coba ulang atau tolak",
+      "reviewAction": "Tinjau permintaan",
+      "emptyTitle": "Belum ada permintaan refund",
+      "emptyDescription": "Permintaan yang sesuai filter akan tampil di sini.",
+      "emptyInsightsDescription": "Belum ada pengajuan refund pada rentang waktu yang dipilih.",
+      "decisionDialogTitle": "Putuskan permintaan refund",
+      "decisionLabel": "Keputusan",
+      "decisionApprove": "Setujui & proses refund",
+      "decisionReject": "Tolak permintaan",
+      "decisionNoteLabel": "Catatan admin (terlihat pengguna)",
+      "decisionNotePlaceholder": "Jelaskan alasan persetujuan atau penolakan dengan jelas (minimal 8 karakter)...",
+      "noteTooShort": "Catatan keputusan minimal 8 karakter.",
+      "confirmRequired": "Harap centang konfirmasi pemrosesan refund.",
+      "approveConfirmMock": "Saya mengonfirmasi refund simulasi (mock) ini akan menandai permintaan selesai, mencabut sisa kredit, dan mengakhiri akses terkait.",
+      "approveConfirmLive": "Saya mengonfirmasi pengiriman refund nyata via Dodo Payments ke metode pembayaran awal pengguna (memotong saldo wallet Dodo).",
+      "cancel": "Batal",
+      "approvedToast": "Persetujuan refund selesai diproses.",
+      "rejectedToast": "Permintaan refund ditolak.",
+      "decisionFailed": "Gagal memproses keputusan.",
+      "rangeLabel": "Rentang waktu",
+      "exportCsv": "Ekspor CSV Refund",
+      "kpiFlowsOpened": "Alur dibuka",
+      "kpiReasonsSelected": "memilih alasan",
+      "kpiSaved": "Tingkat retensi",
+      "kpiAlternativesChosen": "memilih alternatif",
+      "kpiSubmitted": "Permintaan masuk",
+      "kpiRefunded": "Total refund",
+      "kpiApproved": "disetujui",
+      "kpiPending": "Menunggu tinjauan",
+      "reasonsBreakdownTitle": "Distribusi alasan refund",
+      "reasonsBreakdownSub": "Perbandingan pengajuan refund dengan pilihan alasan pada alur retensi.",
+      "mentionsLabel": "pilihan di alur",
+      "alternativesTitle": "Alternatif yang dipilih",
+      "alternativesSub": "Tindakan pengguna sebelum melanjutkan ke formulir refund.",
+      "altCancelAutoRenew": "Membatalkan perpanjangan saja",
+      "altSupportTicket": "Membuka tiket bantuan",
+      "altKeepPlan": "Mempertahankan paket",
+      "altViewGuide": "Membuka panduan",
+      "recentFeedbackTitle": "Umpan balik terbaru",
+      "colDate": "Tanggal",
+      "colUser": "Akun",
+      "colFeedback": "Penjelasan",
+      "colStatus": "Status",
+      "colAmount": "Nominal"
     }
   },
   "generation": {
@@ -1439,7 +1516,123 @@
     "emptyDescription": "Pemberian, pencadangan, dan pemakaian kredit akan muncul di sini.",
     "billingInfo": "Informasi mode tagihan",
     "currencyInfo": "Informasi perkiraan mata uang",
-    "actionColumn": "Aksi"
+    "actionColumn": "Aksi",
+    "refundReasons": {
+      "ai_quality_mismatch": {
+        "label": "Kualitas hasil AI belum sesuai harapan",
+        "hint": "Gambar, video, atau suara kurang pas",
+        "solution": "Referensi prompt, gaya visual, dan pilihan model sangat memengaruhi konsistensi hasil. Tim kami dapat membantu meninjau prompt atau merekomendasikan model paling pas untuk adeganmu sebelum kamu berhenti memakai proyek ini."
+      },
+      "studio_too_complex": {
+        "label": "Studio terasa membingungkan atau sulit dipahami",
+        "hint": "Butuh bantuan mengatur dunia, karakter, atau timeline",
+        "solution": "Kisalora menggabungkan pembangunan semesta, kurasi aset, dan storyboard dalam satu ruang kerja. Tim kami dapat membagikan panduan singkat atau membantu adegan pertamamu agar kredit tidak terbuang."
+      },
+      "wrong_plan_selected": {
+        "label": "Salah memilih paket atau siklus tagihan",
+        "hint": "Seharusnya memilih tier, durasi, atau paket top-up lain",
+        "solution": "Jika kamu hanya ingin menghentikan tagihan berikutnya sambil tetap memakai sisa kuota yang sudah dibayar, membatalkan perpanjangan otomatis jauh lebih cepat dan tidak menghilangkan akses saat ini."
+      },
+      "too_expensive": {
+        "label": "Pertimbangan biaya atau anggaran",
+        "hint": "Perlu menjeda pengeluaran atau turun ke paket lebih ringan",
+        "solution": "Kamu bisa membatalkan perpanjangan otomatis sekarang agar sisa masa aktif tetap berjalan tanpa tagihan berikutnya, lalu otomatis kembali ke Explorer (3 proyek, 500 MB gratis) di akhir siklus."
+      },
+      "missing_feature": {
+        "label": "Fitur yang dibutuhkan belum tersedia",
+        "hint": "Ada celah alur kerja, opsi ekspor, atau model tertentu",
+        "solution": "Ceritakan alur kerja atau model yang kamu butuhkan—banyak permintaan sudah ada di roadmap atau bisa dicapai lewat pengaturan yang sudah tersedia maupun integrasi MCP."
+      },
+      "duplicate_or_billing_error": {
+        "label": "Tagihan ganda atau kesalahan pembayaran",
+        "hint": "Tertagih dua kali atau nominal tidak sesuai",
+        "solution": "Bagikan detailnya agar tim billing kami bisa langsung memverifikasi ID pembayaran di Dodo Payments. Tagihan ganda atau keliru selalu diprioritaskan saat peninjauan."
+      },
+      "technical_issue": {
+        "label": "Kendala teknis atau generasi gagal",
+        "hint": "Error, proses macet, atau pemutaran bermasalah",
+        "solution": "Generasi yang gagal otomatis mengembalikan kredit yang dicadangkan setelah selesai diproses. Membuka tiket bantuan memungkinkan kami memeriksa ID job dan memberi kompensasi bila memang ada gangguan sistem."
+      },
+      "other": {
+        "label": "Alasan lainnya",
+        "hint": "Hal lain yang belum tercantum di atas",
+        "solution": "Kami ingin mencoba membantu terlebih dahulu sebelum membalik transaksi. Hubungi dukungan jika ada hal yang bisa kami selesaikan, atau lanjutkan di bawah untuk mengirim permintaan peninjauan."
+      }
+    },
+    "refundStatus": {
+      "title": "Status permintaan refund",
+      "reasonLabel": "Alasan",
+      "eligibilityLabel": "Kategori peninjauan",
+      "eligibilityStandard": "Memenuhi syarat standar (≤14 hari, belum terpakai)",
+      "eligibilityException": "Peninjauan khusus",
+      "refundIdLabel": "ID refund Dodo",
+      "processedAtLabel": "Diproses pada",
+      "originalMethodNotice": "Refund yang disetujui selalu dikembalikan ke metode pembayaran awal dalam USD—pemilihan bank tujuan tidak tersedia. Waktu masuk dana umumnya 3–15 hari kerja tergantung bank atau penerbit kartu.",
+      "adminNoteLabel": "Catatan peninjauan",
+      "referenceCopied": "Referensi pelacakan bank disalin.",
+      "copyFailed": "Gagal menyalin referensi.",
+      "syncFailed": "Belum dapat memeriksa referensi pelacakan saat ini.",
+      "referenceUpdated": "Referensi pelacakan bank sudah tersedia.",
+      "referenceStillPending": "Bank belum menerbitkan referensi pelacakan. Silakan periksa kembali dalam 1–3 hari kerja.",
+      "withdrawFailed": "Gagal membatalkan permintaan refund.",
+      "withdrawnDone": "Permintaan refund dibatalkan.",
+      "copied": "Disalin",
+      "copy": "Salin",
+      "referencePending": "Belum diterbitkan (umumnya 1–3 hari kerja setelah refund selesai).",
+      "referenceHint": "Berikan nomor referensi ini ke bank atau penerbit kartumu bila dana belum masuk setelah 15 hari kerja.",
+      "checkingReference": "Memeriksa...",
+      "checkReference": "Cek referensi bank",
+      "withdrawAction": "Batalkan permintaan",
+      "withdrawConfirm": "Batalkan permintaan refund ini? Paket dan kreditmu akan tetap aktif.",
+      "states": {
+        "PENDING_REVIEW": "Menunggu tinjauan",
+        "APPROVED_PROCESSING": "Sedang diproses",
+        "REFUNDED": "Berhasil di-refund",
+        "REJECTED": "Ditolak",
+        "FAILED": "Gagal di penyedia",
+        "WITHDRAWN": "Dibatalkan"
+      }
+    },
+    "refundFlow": {
+      "triggerLabel": "Butuh bantuan dengan transaksi ini?",
+      "step1Title": "Ceritakan kendalamu",
+      "step2Title": "Pilihan sebelum mengajukan refund",
+      "step3Title": "Konfirmasi permintaan refund",
+      "stepCounter": "Langkah {step} dari 3 · {product}",
+      "step1Lead": "Sebelum membuka peninjauan refund, pilih alasan utama agar kami bisa menawarkan solusi tercepat.",
+      "selectReasonError": "Pilih salah satu alasan untuk melanjutkan.",
+      "cancel": "Batal",
+      "nextStep": "Lanjutkan",
+      "back": "Kembali",
+      "working": "Memproses...",
+      "solutionHeading": "Saran penyelesaian",
+      "cancelAutoRenewInstead": "Batalkan perpanjangan saja",
+      "cancelAutoRenewDone": "Perpanjangan otomatis dibatalkan. Aksesmu tetap aktif sampai akhir periode berjalan.",
+      "cancelAutoRenewFailed": "Gagal membatalkan perpanjangan otomatis saat ini.",
+      "openSupportInstead": "Hubungi tim dukungan",
+      "keepPlanButton": "Tetap lanjutkan paket",
+      "keptPlanToast": "Senang bisa terus berkarya bersamamu.",
+      "eligibleBadge": "Memenuhi syarat tinjauan standar 14 hari",
+      "exceptionBadge": "Di luar kebijakan standar (peninjauan khusus)",
+      "daysLabel": "Usia transaksi",
+      "daysValue": "{days} / {window} hari",
+      "creditsUsageLabel": "Kredit terpakai dari transaksi ini",
+      "eligibleDescription": "Transaksi ini masih dalam 14 hari kalender dan belum terpakai. Tim kami akan memverifikasi dan memproses refund ke metode pembayaran awal.",
+      "exceptionDescription": "Transaksi ini sudah melewati 14 hari atau kreditnya sudah terpakai. Kamu tetap dapat mengajukan peninjauan khusus agar masalahmu ditangani secara adil.",
+      "impactPlan": "Jika disetujui, akses paket berbayar dari transaksi ini berakhir segera (semua dunia dan asetmu tetap tersimpan).",
+      "impactCredits": "Sisa kredit dari transaksi ini akan dicabut secara atomik saat refund selesai diproses.",
+      "impactPaymentMethod": "Dana selalu kembali ke metode pembayaran awal dalam 3–15 hari kerja. Pemilihan rekening bank lain tidak tersedia.",
+      "continueToRefundForm": "Tetap ajukan permintaan refund",
+      "step3Lead": "Jelaskan kondisinya agar tim kami bisa meninjau dengan akurat.",
+      "detailsLabel": "Jelaskan permintaanmu (minimal 20 karakter)",
+      "detailsPlaceholder": "Ceritakan kendala yang dialami, ID job/prompt terkait, atau alasan pembelian belum sesuai kebutuhan...",
+      "detailsTooShort": "Masukkan minimal 20 karakter.",
+      "acknowledgeImpact": "Saya memahami bahwa refund yang disetujui akan mencabut sisa kredit serta akses paket terkait, dan dana hanya kembali ke metode pembayaran awal.",
+      "acknowledgeRequired": "Harap centang persetujuan dampak refund.",
+      "submitRequest": "Kirim permintaan refund",
+      "submitFailed": "Gagal mengirim permintaan refund saat ini.",
+      "submittedToast": "Permintaan refund berhasil dikirim untuk ditinjau."
+    }
   },
   "storyEditor": {
     "weather": "Cuaca",
@@ -1680,11 +1873,11 @@
           },
           "how-to-request": {
             "heading": "Cara mengajukan pengembalian dana",
-            "body": "Untuk mengajukan pengembalian dana, kirim email ke support@kisalora.studio dengan menyertakan alamat email akun Kisalora kamu, ID faktur atau transaksi Dodo Payments, tanggal pembelian, serta penjelasan singkat permintaanmu. Tim dukungan kami meninjau setiap permintaan pengembalian dana dalam 1–2 hari kerja."
+            "body": "Kamu dapat mengajukan permintaan refund langsung dari halaman detail transaksi di Tagihan Studio (buka pembayaran yang sudah selesai lalu pilih \"Butuh bantuan dengan transaksi ini?\")—atau kirim email ke support@kisalora.studio dengan email akun, ID faktur/transaksi Dodo Payments, tanggal pembelian, dan penjelasan singkat. Tim kami meninjau setiap permintaan dalam 1–2 hari kerja."
           },
           "processing-times": {
             "heading": "Waktu proses & penyesuaian akses",
-            "body": "Pengembalian dana yang disetujui diproses melalui Dodo Payments kembali ke metode pembayaran awalmu dalam mata uang USD. Bergantung pada bank atau penerbit kartu, dana biasanya muncul pada rekening atau tagihan dalam 5–10 hari kerja. Setelah refund selesai diproses, akses paket berbayar atau saldo kredit terkait otomatis disesuaikan kembali pada akun Kisalora milikmu."
+            "body": "Refund yang disetujui diproses melalui Dodo Payments kembali ke metode pembayaran awal dalam USD (pemilihan rekening bank lain tidak tersedia). Tergantung bank atau penerbit kartu, dana umumnya masuk dalam 3–15 hari kerja. Setelah Dodo menerbitkan nomor referensi pelacakan bank (ARN/STAN/RRN, biasanya 1–3 hari kerja setelah refund selesai), kamu dapat melihat dan menyalinnya langsung di halaman detail transaksi. Saat selesai, akses paket terkait atau sisa kredit yang belum terpakai otomatis dibalik pada akun Kisalora kamu."
           }
         },
         "action": "Hubungi dukungan tagihan"

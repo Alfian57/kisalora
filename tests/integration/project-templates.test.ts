@@ -307,11 +307,11 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
     const stories = await listStories(creator.id, created.id);
     expect(stories).toHaveLength(1);
 
-    // Template exceeding Explorer's 3-character limit is rejected cleanly
+    // Template exceeding Explorer's 5-character limit is rejected cleanly
     const oversized = await createGlobalTemplate(admin.id, {
       source: "custom",
       name: "Large Ensemble",
-      description: "4 characters",
+      description: "6 characters",
       genre: "Drama",
       projectLanguage: "en",
       category: "characterPack",
@@ -321,6 +321,8 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
         { name: "C2", identity: "id2", role: "", archetype: "" },
         { name: "C3", identity: "id3", role: "", archetype: "" },
         { name: "C4", identity: "id4", role: "", archetype: "" },
+        { name: "C5", identity: "id5", role: "", archetype: "" },
+        { name: "C6", identity: "id6", role: "", archetype: "" },
       ],
       locations: [],
       stories: [],

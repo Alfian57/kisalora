@@ -168,6 +168,12 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       features: [
         [plans.worlds, format.number(limits.universes)],
         [plans.characters, format.number(limits.characters)],
+        [
+          isId ? "Lokasi & cerita" : "Places & stories",
+          isId
+            ? `${format.number(limits.locations)} lokasi · ${format.number(limits.stories)} cerita`
+            : `${format.number(limits.locations)} places · ${format.number(limits.stories)} stories`,
+        ],
         [plans.storage, size],
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
