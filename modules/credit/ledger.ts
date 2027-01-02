@@ -58,7 +58,7 @@ export async function readWelcomeCreditsAmount(tx: Transaction): Promise<number>
     .from(plans)
     .where(and(eq(plans.code, "explorer"), eq(plans.active, true)))
     .limit(1);
-  return explorer?.limits.credits ?? 30;
+  return explorer?.limits.credits ?? 45;
 }
 
 const WELCOME_IP_WINDOW_MS = 24 * 3_600_000;

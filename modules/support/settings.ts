@@ -7,7 +7,17 @@ import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { recordConfigAudit } from "@/modules/admin/audit";
 import { listCachedActiveModelRows } from "@/modules/generation/catalog-cache";
-import { getModelRegistryEntry, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import {
+  getModelRegistryEntry,
+  isLlmSupportedProvider,
+  type ActiveAiProvider,
+} from "@/modules/generation/model-registry";
+import {
+  DEFAULT_SUPPORT_LLM_PRIORITY,
+  getProviderAvailabilityMap,
+  resolveAvailableModel,
+} from "@/modules/generation/provider-availability";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
 import {
   DEFAULT_SUPPORT_CHAT_SETTING,
@@ -35,6 +45,8 @@ export type SupportChatRuntimeModel =
       displayName: string;
       maxOutputTokens: number;
       temperature: number;
+      fallbackFromModelCode?: string | null;
+      fallbackReason?: "provider_disabled" | "model_disabled" | null;
     }
   | {
       mode: "catalog";
@@ -45,12 +57,22 @@ export type SupportChatRuntimeModel =
       estimatedCostMicroUsd: number;
       maxOutputTokens: number;
       temperature: number;
+      fallbackFromModelCode?: string | null;
+      fallbackReason?: "provider_disabled" | "model_disabled" | null;
     };
 
 export type SupportChatAdminSummary = {
   settings: SupportChatSetting;
   updatedAt: string | null;
   llmProviderMode: LlmProviderMode;
+  effectiveRuntime?: {
+    mode: "rag_only" | "catalog";
+    modelCode: string | null;
+    provider: ActiveAiProvider | null;
+    displayName: string;
+    fallbackFromModelCode: string | null;
+    fallbackReason: "provider_disabled" | "model_disabled" | null;
+  };
 };
 
 export function invalidateSupportChatSettingsCache() {
@@ -78,7 +100,33 @@ export async function getSupportChatSettings(): Promise<SupportChatAdminSummary>
         };
       },
     });
-    return { ...cached, llmProviderMode };
+    const runtime = await resolveSupportChatRuntimeModel(cached.settings).catch(() => null);
+    return {
+      ...cached,
+      llmProviderMode,
+      ...(runtime
+        ? {
+            effectiveRuntime:
+              runtime.mode === "rag_only"
+                ? {
+                    mode: "rag_only" as const,
+                    modelCode: null,
+                    provider: null,
+                    displayName: runtime.displayName,
+                    fallbackFromModelCode: runtime.fallbackFromModelCode ?? null,
+                    fallbackReason: runtime.fallbackReason ?? null,
+                  }
+                : {
+                    mode: "catalog" as const,
+                    modelCode: runtime.modelCode,
+                    provider: runtime.provider,
+                    displayName: runtime.displayName,
+                    fallbackFromModelCode: runtime.fallbackFromModelCode ?? null,
+                    fallbackReason: runtime.fallbackReason ?? null,
+                  },
+          }
+        : {}),
+    };
   } catch {
     return {
       settings: { ...DEFAULT_SUPPORT_CHAT_SETTING },
@@ -89,12 +137,18 @@ export async function getSupportChatSettings(): Promise<SupportChatAdminSummary>
 }
 
 export async function listActiveLlmModels() {
-  const rows = await listCachedActiveModelRows(getDatabase());
+  const db = getDatabase();
+  const [rows, availability] = await Promise.all([
+    listCachedActiveModelRows(db),
+    getProviderAvailabilityMap(db),
+  ]);
 
   return rows
-    .filter((row) => row.kind === "llm" && (row.provider === "vertex" || row.provider === "alibaba"))
+    .filter((row) => row.kind === "llm" && isLlmSupportedProvider(row.provider))
     .map((row) => {
       const registry = getModelRegistryEntry(row.code);
+      const providerKey = row.provider as ActiveAiProvider;
+      const providerEnabled = availability[providerKey] !== false;
       return {
         code: row.code,
         displayName: row.displayName || registry?.displayName || row.code,
@@ -102,45 +156,93 @@ export async function listActiveLlmModels() {
         endpoint: row.endpoint || registry?.endpoint || "",
         tier: row.tier || registry?.tier || "draft",
         enabled: row.enabled,
+        providerEnabled,
+        effectiveEnabled: row.enabled && providerEnabled,
         estimatedCostMicroUsd: row.estimatedCostMicroUsd || registry?.estimatedCostMicroUsd || 0,
       };
     });
 }
 
-export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRuntimeModel> {
-  const { settings } = await getSupportChatSettings();
+export async function resolveSupportChatRuntimeModel(
+  preloadedSettings?: SupportChatSetting,
+): Promise<SupportChatRuntimeModel> {
+  const settings = preloadedSettings ?? (await getSupportChatSettings()).settings;
   if (settings.mode === "rag_only") {
     return {
       mode: "rag_only",
       displayName: "RAG-only (Deterministic)",
       maxOutputTokens: settings.maxOutputTokens,
       temperature: settings.temperature,
+      fallbackFromModelCode: null,
+      fallbackReason: null,
     };
   }
 
   const targetCode = settings.modelCode ?? DEFAULT_SUPPORT_CHAT_SETTING.modelCode ?? "llm-qwen-flash";
   try {
-    const [catalogRow] = await getDatabase()
-      .select()
-      .from(generationModelCatalog)
-      .where(
-        and(
-          eq(generationModelCatalog.code, targetCode),
-          eq(generationModelCatalog.active, true),
-          eq(generationModelCatalog.kind, "llm"),
+    const db = getDatabase();
+    const [[catalogRow], availability] = await Promise.all([
+      db
+        .select()
+        .from(generationModelCatalog)
+        .where(
+          and(
+            eq(generationModelCatalog.code, targetCode),
+            eq(generationModelCatalog.active, true),
+            eq(generationModelCatalog.kind, "llm"),
+          ),
         ),
-      );
-    if (catalogRow && (catalogRow.provider === "vertex" || catalogRow.provider === "alibaba")) {
-      const reg = getModelRegistryEntry(catalogRow.code);
+      getProviderAvailabilityMap(db),
+    ]);
+    if (catalogRow && isLlmSupportedProvider(catalogRow.provider)) {
+      const providerEnabled = availability[catalogRow.provider] !== false;
+      if (catalogRow.enabled && providerEnabled) {
+        const reg = getModelRegistryEntry(catalogRow.code);
+        return {
+          mode: "catalog",
+          modelCode: catalogRow.code,
+          provider: catalogRow.provider,
+          endpoint: catalogRow.endpoint || reg?.endpoint || "qwen-3.8-flash",
+          displayName: catalogRow.displayName || reg?.displayName || catalogRow.code,
+          estimatedCostMicroUsd: catalogRow.estimatedCostMicroUsd || reg?.estimatedCostMicroUsd || 1000,
+          maxOutputTokens: settings.maxOutputTokens,
+          temperature: settings.temperature,
+          fallbackFromModelCode: null,
+          fallbackReason: null,
+        };
+      }
+
+      // Option A: Auto-failover to the cheapest enabled LLM on any remaining active provider,
+      // falling back to deterministic RAG-only only if ALL LLM providers are disabled.
+      const fallbackReason: "provider_disabled" | "model_disabled" = !providerEnabled
+        ? "provider_disabled"
+        : "model_disabled";
+      const fallbackModel = await resolveAvailableModel(db, {
+        kind: "llm",
+        preferredCodes: DEFAULT_SUPPORT_LLM_PRIORITY,
+        ignoreGenerationOff: true,
+      });
+      if (fallbackModel && isLlmSupportedProvider(fallbackModel.provider)) {
+        return {
+          mode: "catalog",
+          modelCode: fallbackModel.code,
+          provider: fallbackModel.provider,
+          endpoint: fallbackModel.endpoint,
+          displayName: fallbackModel.displayName,
+          estimatedCostMicroUsd: fallbackModel.estimatedCostMicroUsd || 1000,
+          maxOutputTokens: settings.maxOutputTokens,
+          temperature: settings.temperature,
+          fallbackFromModelCode: targetCode,
+          fallbackReason,
+        };
+      }
       return {
-        mode: "catalog",
-        modelCode: catalogRow.code,
-        provider: catalogRow.provider,
-        endpoint: catalogRow.endpoint || reg?.endpoint || "qwen-3.8-flash",
-        displayName: catalogRow.displayName || reg?.displayName || catalogRow.code,
-        estimatedCostMicroUsd: catalogRow.estimatedCostMicroUsd || reg?.estimatedCostMicroUsd || 1000,
+        mode: "rag_only",
+        displayName: "RAG-only (Deterministic Fallback)",
         maxOutputTokens: settings.maxOutputTokens,
         temperature: settings.temperature,
+        fallbackFromModelCode: targetCode,
+        fallbackReason,
       };
     }
   } catch {
@@ -161,6 +263,8 @@ export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRunti
     estimatedCostMicroUsd: entry?.estimatedCostMicroUsd ?? 1000,
     maxOutputTokens: settings.maxOutputTokens,
     temperature: settings.temperature,
+    fallbackFromModelCode: null,
+    fallbackReason: null,
   };
 }
 
@@ -188,6 +292,7 @@ export async function updateSupportChatSettings(
           code: generationModelCatalog.code,
           kind: generationModelCatalog.kind,
           provider: generationModelCatalog.provider,
+          enabled: generationModelCatalog.enabled,
         })
         .from(generationModelCatalog)
         .where(
@@ -199,9 +304,16 @@ export async function updateSupportChatSettings(
       if (
         !catalogRow
         || catalogRow.kind !== "llm"
-        || (catalogRow.provider !== "vertex" && catalogRow.provider !== "alibaba")
+        || !isLlmSupportedProvider(catalogRow.provider)
       ) {
         throw new ApiError(400, "INVALID_SUPPORT_MODEL", "errors.validation");
+      }
+      if (!catalogRow.enabled) {
+        throw new ApiError(400, "MODEL_DISABLED", "errors.modelDisabled");
+      }
+      const providerCfg = await getEffectiveProviderConfig(tx, catalogRow.provider);
+      if (!providerCfg.enabled) {
+        throw new ApiError(400, "PROVIDER_DISABLED", "errors.modelDisabled");
       }
     }
 

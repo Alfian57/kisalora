@@ -125,6 +125,8 @@ const PROVIDER_ERROR_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
   /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /xi-api-key["':=\s]+[A-Za-z0-9._-]{8,}/gi,
+  /x-api-key["':=\s]+[A-Za-z0-9._-]{8,}/gi,
+  /nxb_[A-Za-z0-9_-]{12,}/gi,
   /([?&]key=)[A-Za-z0-9._~+/=-]{8,}/gi,
   /sk-or-v1-[A-Za-z0-9_-]{12,}/gi,
   /sk-ant-[A-Za-z0-9_-]{12,}/gi,

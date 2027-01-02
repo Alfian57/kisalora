@@ -18,6 +18,7 @@ import { processAnnualCreditDrips } from "@/modules/billing/service";
 import { processDueCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { processNextExportJob } from "@/modules/export/jobs";
 import { syncProviderModelCatalog } from "@/modules/generation/catalog-sync";
+import { pruneOldAiProviderLogs } from "@/modules/generation/providers/usage-logger";
 import {
   dispatchGeneration,
   recoverGeneration,
@@ -108,6 +109,16 @@ const result = await runWorkerRuntime({
       await runStorageHousekeeping(db);
     } catch (err) {
       log.error("Periodic storage housekeeping failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    try {
+      const prunedLogs = await pruneOldAiProviderLogs(db);
+      if (prunedLogs > 0) {
+        log.info("Pruned expired AI provider logs", { deletedCount: prunedLogs });
+      }
+    } catch (err) {
+      log.error("Periodic AI provider log pruning failed", {
         error: err instanceof Error ? err.message : String(err),
       });
     }

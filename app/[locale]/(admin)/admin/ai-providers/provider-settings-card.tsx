@@ -24,6 +24,7 @@ const VERTEX_VIDEO_LOCATIONS = [
 
 const ALIBABA_REGIONS = ["ap-southeast-1", "us-east-1", "eu-central-1"] as const;
 const ELEVENLABS_RESIDENCIES = ["global", "eu", "in"] as const;
+type NexabotPlanMode = "auto" | "credits" | "api_unlimited" | "muse_api_unlimited";
 
 function microToUsdInput(val: number | null): string {
   if (val === null || val <= 0) return "";
@@ -65,12 +66,75 @@ export function ProviderSettingsCard({
   const [workspaceId, setWorkspaceId] = useState(ec.workspaceId ?? "");
   const [dataResidency, setDataResidency] = useState<"global" | "eu" | "in">(ec.dataResidency ?? "global");
   const [webhookEnabled, setWebhookEnabled] = useState(Boolean(ec.webhookEnabled));
+  const [nexabotPlanMode, setNexabotPlanMode] = useState<NexabotPlanMode>(
+    ec.nexabotPlanMode ?? "auto",
+  );
   const [maxJobUsd, setMaxJobUsd] = useState(microToUsdInput(config.maxJobMicroUsd));
   const [dailyUsd, setDailyUsd] = useState(microToUsdInput(config.dailyBudgetMicroUsd));
   const [monthlyUsd, setMonthlyUsd] = useState(microToUsdInput(config.monthlyBudgetMicroUsd));
   const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
+
+  async function toggleEnabledImmediately(nextEnabled: boolean) {
+    if (toggling || saving) return;
+    setToggling(true);
+    setError("");
+    const previous = enabled;
+    setEnabled(nextEnabled);
+    try {
+      await adminRequest(
+        `/api/v1/admin/ai-providers/${provider}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: nextEnabled }),
+        },
+        z.unknown(),
+      );
+      notifySuccess(
+        nextEnabled
+          ? (isId ? `${snapshot.displayName} diaktifkan kembali.` : `${snapshot.displayName} enabled.`)
+          : (isId ? `${snapshot.displayName} dinonaktifkan. Model pengguna langsung menyesuaikan.` : `${snapshot.displayName} disabled. User models adjusted immediately.`),
+      );
+      await onUpdated();
+    } catch (err) {
+      setEnabled(previous);
+      if (err instanceof AdminApiError && err.code === "ADMIN_REAUTH_REQUIRED") {
+        onReauthRequired(() => toggleEnabledImmediately(nextEnabled));
+        return;
+      }
+      setError(
+        err instanceof AdminApiError
+          ? err.message
+          : (isId ? "Gagal mengubah status provider." : "Failed to toggle provider status."),
+      );
+    } finally {
+      setToggling(false);
+    }
+  }
+
+  const kindParts = [
+    snapshot.models.byKind.image > 0 ? `${snapshot.models.byKind.image} ${isId ? "Gambar" : "Image"}` : "",
+    snapshot.models.byKind.video > 0 ? `${snapshot.models.byKind.video} Video` : "",
+    snapshot.models.byKind.llm > 0 ? `${snapshot.models.byKind.llm} LLM` : "",
+    snapshot.models.byKind.audio > 0 ? `${snapshot.models.byKind.audio} Audio` : "",
+  ].filter(Boolean);
+  const impactNote = provider === "vertex"
+    ? (isId
+        ? "Saat nonaktif: semua model Vertex AI disembunyikan, paket Explorer beralih ke fallback video aktif berikutnya (Alibaba / NexaBot), dan fitur Draft Motion, Mask Inpaint, Vision QA, serta Sketch-to-Shots otomatis memakai provider aktif yang tersisa. Tes Koneksi tetap dapat dijalankan kapan saja."
+        : "When off: all Vertex AI models are hidden, Explorer falls back to the next active video provider (Alibaba / NexaBot), and Draft Motion, Mask Inpaint, Vision QA, and Sketch-to-Shots automatically route to remaining active providers. Connection tests remain available.")
+    : provider === "alibaba"
+      ? (isId
+          ? "Saat nonaktif: semua model Alibaba disembunyikan, Explorer otomatis mendapat fallback gambar aktif (Vertex AI / NexaBot), dan Prompt Expander, Casting Funnel, serta Support Chat otomatis beralih ke provider aktif yang tersisa."
+          : "When off: all Alibaba models are hidden, Explorer automatically receives an active image fallback (Vertex AI / NexaBot), and Prompt Expander, Casting Funnel, and Support Chat automatically route to remaining active providers.")
+      : provider === "nexabot"
+        ? (isId
+            ? "Provider opt-in (nonaktif secara bawaan): menyediakan NexaVids 2.0 (Muse 2), Omni Flash 1.2, Voice, SFX, Music, dan Nexa LLM. Layanan ini bergantung pada pihak ketiga tanpa garansi/SLA — cocok untuk pengujian, pembuatan demo, atau kapasitas tambahan."
+            : "Opt-in provider (disabled by default): supplies NexaVids 2.0 (Muse 2), Omni Flash 1.2, Voice, SFX, Music, and Nexa LLM. Relies on third-party upstream methods with no warranty/SLA — best for testing, demo production, or opt-in burst capacity.")
+        : (isId
+            ? "Saat nonaktif: fitur eksklusif ElevenLabs (Lip Sync, Audio Isolation, Voice Changer, Persona Voice Design, Dubbing, Auto Caption) disembunyikan sementara, sedangkan TTS Dialog, SFX Room-Tone, dan Music otomatis beralih ke NexaBot jika aktif."
+            : "When off: ElevenLabs-exclusive tools (Lip Sync, Audio Isolation, Voice Changer, Persona Voice Design, Dubbing, Auto Caption) are hidden, while Dialogue TTS, Room-Tone SFX, and Music automatically fail over to NexaBot if enabled.");
 
   async function saveConfig() {
     setSaving(true);
@@ -90,10 +154,14 @@ export function ProviderSettingsCard({
               endpointMode,
               workspaceId: workspaceId.trim(),
             }
-          : {
-              dataResidency,
-              webhookEnabled,
-            };
+          : provider === "nexabot"
+            ? {
+                nexabotPlanMode,
+              }
+            : {
+                dataResidency,
+                webhookEnabled,
+              };
 
     try {
       await adminRequest(
@@ -213,22 +281,31 @@ export function ProviderSettingsCard({
         <div className={styles.aiSwitchCopy}>
           <strong>{isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}</strong>
           <span className={styles.muted}>
-            {isId
-              ? "Izinkan rute generasi produksi dan layanan terkait memakai provider ini."
-              : "Allow production generation jobs and related services to route to this provider."}
+            {kindParts.length > 0
+              ? `${snapshot.models.configuredEnabled}/${snapshot.models.total} ${isId ? "model terkonfigurasi" : "configured models"} (${kindParts.join(" · ")}) — `
+              : ""}
+            {impactNote}
           </span>
         </div>
         <label className={styles.matrixSwitch}>
           <input
             type="checkbox"
             checked={enabled}
-            disabled={saving}
+            disabled={saving || toggling}
             aria-label={isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}
-            onChange={(e) => setEnabled(e.target.checked)}
+            onChange={(e) => void toggleEnabledImmediately(e.target.checked)}
           />
           <span className={styles.matrixSwitchTrack} aria-hidden="true" />
         </label>
       </div>
+
+      {!enabled && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {isId
+            ? `${snapshot.displayName} sedang NONAKTIF. Pengaturan aktif/nonaktif masing-masing model tetap tersimpan dan akan pulih otomatis saat provider ini dinyalakan kembali.`
+            : `${snapshot.displayName} is currently DISABLED. Individual per-model toggles are preserved and will restore automatically when re-enabled.`}
+        </p>
+      )}
 
       <div className={styles.aiFieldGroup}>
         <h4 className={styles.aiSectionSubhead}>
@@ -338,6 +415,22 @@ export function ProviderSettingsCard({
                 </label>
               </div>
             </>
+          )}
+
+          {provider === "nexabot" && (
+            <label>
+              <FieldCaption required>{isId ? "Mode Paket NexaBot" : "NexaBot Billing Mode"}</FieldCaption>
+              <select
+                disabled={saving}
+                value={nexabotPlanMode}
+                onChange={(e) => setNexabotPlanMode(e.target.value as NexabotPlanMode)}
+              >
+                <option value="auto">{isId ? "Otomatis (Ikuti saldo / paket akun API)" : "Auto (Match API account balance / pass)"}</option>
+                <option value="credits">{isId ? "Pay-as-you-go (Regular & Premium Credit)" : "Pay-as-you-go (Regular & Premium Credit)"}</option>
+                <option value="api_unlimited">{isId ? "API Unlimited (Omni Flash & Audio)" : "API Unlimited (Omni Flash & Audio)"}</option>
+                <option value="muse_api_unlimited">{isId ? "Muse API Unlimited (NexaVids 2.0)" : "Muse API Unlimited (NexaVids 2.0)"}</option>
+              </select>
+            </label>
           )}
         </div>
       </div>

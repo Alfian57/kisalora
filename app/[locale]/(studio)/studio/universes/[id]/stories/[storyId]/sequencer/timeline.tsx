@@ -25,7 +25,7 @@ type MarqueeRect = { left: number; top: number; width: number; height: number };
 type MenuState = { x: number; y: number; label: string; items: ContextMenuItem[] };
 export type ZoomApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void };
 
-const compact = new Set<TrackId>(["T1", "C1", "V1", "V2", "A1", "A2"]);
+const compact = new Set<TrackId>(["C1", "V1", "A1", "A2"]);
 
 export function Timeline({
   storyTitle, data, canEdit, change, patch, patchTrack, media, player, active, selection, selectClip, setSelection,
@@ -290,22 +290,36 @@ export function Timeline({
         <Tool name="scissors" label={t("split")} shortcut="S" disabled={!canEdit || (!!active && locked(data, active.trackId))} onClick={() => command("split")} />
         <Tool name="trimLeft" label={t("trimLeft")} shortcut="Q" disabled={singleReadOnly && !canEdit} onClick={() => command("trimLeft")} />
         <Tool name="trimRight" label={t("trimRight")} shortcut="W" disabled={singleReadOnly && !canEdit} onClick={() => command("trimRight")} />
-        <Tool name="freeze" label={t("freezeFrame")} disabled={singleReadOnly || !active?.trackId.startsWith("V")} onClick={() => command("freezeFrame")} />
-        <Tool name="reverse" label={t("reverseClip")} active={Boolean(active?.reversed)} disabled={singleReadOnly || !active?.assetId} onClick={() => command("reverse")} />
+        {expanded && (
+          <>
+            <Tool name="freeze" label={t("freezeFrame")} disabled={singleReadOnly || !active?.trackId.startsWith("V")} onClick={() => command("freezeFrame")} />
+            <Tool name="reverse" label={t("reverseClip")} active={Boolean(active?.reversed)} disabled={singleReadOnly || !active?.assetId} onClick={() => command("reverse")} />
+          </>
+        )}
         <Tool name="copy" label={t("duplicate")} shortcut="Ctrl+D" disabled={readOnly} onClick={() => command("duplicate")} />
         <Tool name="trash" label={t("delete")} shortcut="Del" disabled={readOnly} onClick={() => command("delete")} />
         <Tool name="ripple" label={t("ripple")} shortcut="Shift+Del" disabled={readOnly} onClick={() => command("ripple")} />
         <i />
-        <Tool name="group" label={t("groupClips")} shortcut="Ctrl+G" disabled={!canEdit || selection.ids.size < 2} onClick={() => command("group")} />
-        <Tool name="ungroup" label={t("ungroupClips")} shortcut="Ctrl+Shift+G" disabled={!canEdit || !hasGroupedSelection} onClick={() => command("ungroup")} />
-        <Tool name="marker" label={t("addMarker")} shortcut="M" disabled={!canEdit} onClick={() => command("addMarker")} />
-        <Tool name="loop" label={t("setLoopIn")} shortcut="I" disabled={!canEdit} onClick={() => command("setLoopIn")} />
+        {expanded && (
+          <>
+            <Tool name="group" label={t("groupClips")} shortcut="Ctrl+G" disabled={!canEdit || selection.ids.size < 2} onClick={() => command("group")} />
+            <Tool name="ungroup" label={t("ungroupClips")} shortcut="Ctrl+Shift+G" disabled={!canEdit || !hasGroupedSelection} onClick={() => command("ungroup")} />
+            <Tool name="marker" label={t("addMarker")} shortcut="M" disabled={!canEdit} onClick={() => command("addMarker")} />
+            <Tool name="loop" label={t("setLoopIn")} shortcut="I" disabled={!canEdit} onClick={() => command("setLoopIn")} />
+          </>
+        )}
         <Tool name="text" label={t("addTitle")} disabled={!canEdit} onClick={addTitle} />
         <Tool name="captions" label={t("addCaption")} disabled={!canEdit} onClick={caption} />
         <i />
         <Tool name="snap" label={t("snap")} active={snap} onClick={() => setSnap(!snap)} />
         <Tool name="magnetTrack" label={t("magnet")} active={magnet} disabled={!canEdit} onClick={toggleMagnet} />
-        <Tool name="layers" label={t("allTracks")} active={expanded} onClick={() => setExpanded(!expanded)} />
+        <Tool
+          name="layers"
+          text
+          label={expanded ? t("proMode") : t("simpleMode")}
+          active={expanded}
+          onClick={() => setExpanded(!expanded)}
+        />
         {selection.ids.size > 1 && <span className={styles.selectionCount}>{t("selectedCount", { count: selection.ids.size })}</span>}
         <span className={styles.spacer} />
         <Tool name="fit" label={t("fit")} shortcut="Shift+Z" onClick={() => zoom(fitScale)} />

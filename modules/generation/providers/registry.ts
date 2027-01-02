@@ -1,6 +1,7 @@
-import type { ActiveAiProvider } from "../model-registry";
+import { activeAiProviders, type ActiveAiProvider } from "../model-registry";
 import { alibabaMediaAdapter } from "./alibaba";
 import { elevenLabsMediaAdapter } from "./elevenlabs";
+import { nexabotMediaAdapter } from "./nexabot";
 import type { MediaProviderAdapter } from "./types";
 import { vertexMediaAdapter } from "./vertex";
 
@@ -8,6 +9,7 @@ const mediaAdapters: Readonly<Record<ActiveAiProvider, MediaProviderAdapter>> = 
   elevenlabs: elevenLabsMediaAdapter,
   vertex: vertexMediaAdapter,
   alibaba: alibabaMediaAdapter,
+  nexabot: nexabotMediaAdapter,
 };
 
 export function getMediaProviderAdapter(provider: ActiveAiProvider): MediaProviderAdapter {
@@ -15,5 +17,5 @@ export function getMediaProviderAdapter(provider: ActiveAiProvider): MediaProvid
 }
 
 export function isActiveAiProvider(value: string): value is ActiveAiProvider {
-  return value === "elevenlabs" || value === "vertex" || value === "alibaba";
+  return (activeAiProviders as readonly string[]).includes(value);
 }

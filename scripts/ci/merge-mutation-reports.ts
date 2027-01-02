@@ -166,6 +166,60 @@ function calcCoveredScore(counts: FileCounts): number {
   return covered === 0 ? 100 : (detected / covered) * 100;
 }
 
+type MutantLocation = {
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+};
+
+function readMutantLocation(mutant: MutantRecord): MutantLocation | null {
+  const loc = mutant.location;
+  if (!isRecord(loc) || !isRecord(loc.start) || !isRecord(loc.end)) return null;
+  const { start, end } = loc;
+  if (
+    typeof start.line !== "number"
+    || typeof start.column !== "number"
+    || typeof end.line !== "number"
+    || typeof end.column !== "number"
+  ) {
+    return null;
+  }
+  return {
+    start: { line: start.line, column: start.column },
+    end: { line: end.line, column: end.column },
+  };
+}
+
+function mutantFingerprint(mutant: MutantRecord): string {
+  const loc = readMutantLocation(mutant);
+  const mutatorName = typeof mutant.mutatorName === "string" ? mutant.mutatorName : null;
+  const replacement = typeof mutant.replacement === "string" ? mutant.replacement : "";
+  if (loc && mutatorName) {
+    return `${mutatorName}:${loc.start.line}:${loc.start.column}-${loc.end.line}:${loc.end.column}:${replacement}`;
+  }
+  return `id:${typeof mutant.id === "string" ? mutant.id : JSON.stringify(mutant)}`;
+}
+
+function compareMutants(a: MutantRecord, b: MutantRecord): number {
+  const locA = readMutantLocation(a);
+  const locB = readMutantLocation(b);
+  if (locA && locB) {
+    if (locA.start.line !== locB.start.line) return locA.start.line - locB.start.line;
+    if (locA.start.column !== locB.start.column) return locA.start.column - locB.start.column;
+    if (locA.end.line !== locB.end.line) return locA.end.line - locB.end.line;
+    if (locA.end.column !== locB.end.column) return locA.end.column - locB.end.column;
+  } else if (locA) {
+    return -1;
+  } else if (locB) {
+    return 1;
+  }
+  const mutA = typeof a.mutatorName === "string" ? a.mutatorName : "";
+  const mutB = typeof b.mutatorName === "string" ? b.mutatorName : "";
+  if (mutA !== mutB) return mutA.localeCompare(mutB);
+  const repA = typeof a.replacement === "string" ? a.replacement : "";
+  const repB = typeof b.replacement === "string" ? b.replacement : "";
+  return repA.localeCompare(repB);
+}
+
 function main() {
   const shardsDir = resolve(process.argv[2] ?? "reports/mutation/shards");
   const outputPath = resolve(process.argv[3] ?? "reports/mutation/mutation.json");
@@ -181,6 +235,7 @@ function main() {
   }
 
   const mergedFiles: Record<string, FileReport> = {};
+  const mergedFingerprints: Record<string, Set<string>> = {};
   const mergedTestFiles: Record<string, unknown> = {};
   let template: MutationReport | null = null;
 
@@ -190,14 +245,39 @@ function main() {
     if (!template) template = report;
 
     for (const [fileKey, fileReport] of Object.entries(report.files)) {
-      if (fileKey in mergedFiles) {
-        throw new Error(`Duplicate mutated file '${fileKey}' found across mutation shards (${name}).`);
+      const existing = mergedFiles[fileKey];
+      const seen = mergedFingerprints[fileKey] ?? new Set<string>();
+      mergedFingerprints[fileKey] = seen;
+
+      for (const mutant of fileReport.mutants) {
+        const fingerprint = mutantFingerprint(mutant);
+        if (seen.has(fingerprint)) {
+          throw new Error(
+            `Duplicate mutant '${fingerprint}' for file '${fileKey}' found across mutation shards (${name}).`,
+          );
+        }
+        seen.add(fingerprint);
       }
-      mergedFiles[fileKey] = fileReport;
+
+      if (!existing) {
+        mergedFiles[fileKey] = { ...fileReport, mutants: [...fileReport.mutants] };
+      } else {
+        existing.mutants.push(...fileReport.mutants);
+        if (!existing.source && fileReport.source) existing.source = fileReport.source;
+        if (!existing.language && fileReport.language) existing.language = fileReport.language;
+      }
     }
     if (report.testFiles) {
       Object.assign(mergedTestFiles, report.testFiles);
     }
+  }
+
+  for (const fileReport of Object.values(mergedFiles)) {
+    fileReport.mutants.sort(compareMutants);
+    fileReport.mutants = fileReport.mutants.map((mutant, index) => ({
+      ...mutant,
+      id: String(index),
+    }));
   }
 
   const missingConfigured = strykerConfig.mutate.filter((target) => !(target in mergedFiles));

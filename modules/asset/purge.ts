@@ -68,7 +68,7 @@ export async function isAssetReferenced(
     tx.select({ id: generationJobs.id }).from(generationJobs)
       .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
       .where(and(
-        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING"]),
+        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
         or(
           eq(generationQuotes.referenceId, assetId),
           eq(generationQuotes.endReferenceId, assetId),
@@ -128,7 +128,11 @@ export async function isAssetReferenced(
     )).limit(1),
     tx.select({ id: portfolioEntries.id }).from(portfolioEntries).where(and(
       eq(portfolioEntries.universeId, universeId),
-      sql`${portfolioEntries.galleryAssetIds} @> ${JSON.stringify([assetId])}::jsonb`,
+      or(
+        eq(portfolioEntries.coverAssetId, assetId),
+        eq(portfolioEntries.showcaseVideoAssetId, assetId),
+        sql`${portfolioEntries.galleryAssetIds} @> ${JSON.stringify([assetId])}::jsonb`,
+      ),
     )).limit(1),
     tx.select({ id: trailerGenerations.id }).from(trailerGenerations).where(and(
       eq(trailerGenerations.universeId, universeId),

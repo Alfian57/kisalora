@@ -1,13 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { and, count, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { billingReviews, generationJobs, generationModelCatalog, generationQuotes, stories, storedImages, storyTimelines, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
+import { createScratchSubdir } from "@/modules/asset/storage";
 import { expireAndReadCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
@@ -45,7 +44,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     const assets = ids.length ? await db.select(assetFields).from(storedImages).where(and(
       inArray(storedImages.id, ids), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, preStory.universeId),
       isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
-    const folder = await mkdtemp(join(tmpdir(), "kisalora-caption-probe-"));
+    const folder = await createScratchSubdir("kisalora-caption-probe-");
     try {
       const audible = new Set<string>();
       for (const asset of assets) {
@@ -68,35 +67,35 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     const { code: planCode, limits } = await readEffectivePlan(tx, ownerId, now);
     const [model] = await tx.select().from(generationModelCatalog).where(and(
       eq(generationModelCatalog.code, "audio-scribe"), eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)));
-    if (!model) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+    const elevenLabsCfg = await getEffectiveProviderConfig(tx, "elevenlabs");
     const timeline = preTimeline;
     const composition = probedComposition;
     const selection = composition ? selectTargetAudioClips(composition, input) : { clips: [], durationMs: 0, rangeStartMs: 0, rangeEndMs: 0 };
-    const credits = Math.max(1, Math.ceil(selection.durationMs / 60000)) * model.credits;
+    const unitCredits = model?.credits ?? registry?.credits ?? 6;
+    const credits = Math.max(1, Math.ceil(selection.durationMs / 60000)) * unitCredits;
     const balance = await expireAndReadCredit(tx, ownerId, now);
     const available = balance.grants.filter((grant) => grant.source !== "WELCOME").reduce((sum, grant) => sum + grant.available, 0);
-    let reason: "ok" | "plan_locked" | "no_audio" | "duration_exceeded" | "insufficient_credits" = "ok";
-    if (!limits.aiAutoCaption || !isModelAllowedForPlan(limits, "audio-scribe")) reason = "plan_locked";
+    let reason: "ok" | "plan_locked" | "no_audio" | "duration_exceeded" | "insufficient_credits" | "provider_disabled" = "ok";
+    if (!elevenLabsCfg.enabled || !model) reason = "provider_disabled";
+    else if (!limits.aiAutoCaption || !isModelAllowedForPlan(limits, "audio-scribe")) reason = "plan_locked";
     else if (!selection.clips.length || !selection.durationMs) reason = "no_audio";
     else if (selection.durationMs > AUTO_CAPTION_MAX_DURATION_MS) reason = "duration_exceeded";
     else if (available < credits) reason = "insufficient_credits";
     let quoteId: string | null = null;
-    if (reason === "ok" && composition && timeline) {
+    if (reason === "ok" && composition && timeline && model) {
       const [review] = await tx.select({ id: billingReviews.id }).from(billingReviews)
         .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt)));
       if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
       await enforceAccountCapacity(tx, ownerId, limits);
       let estimatedProviderCost: number | null = null;
       if (provider === "elevenlabs") {
-        const cfg = await getEffectiveProviderConfig(tx, "elevenlabs");
-        if (!cfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
         estimatedProviderCost = budgetQuoteForProvider({
           provider: "elevenlabs",
           code: model.code,
           credits,
           unitCredits: model.credits,
           catalogFallbackMicroUsd: model.estimatedCostMicroUsd,
-          maxJobOverrideMicroUsd: cfg.maxJobMicroUsd,
+          maxJobOverrideMicroUsd: elevenLabsCfg.maxJobMicroUsd,
         });
       }
       const [quote] = await tx.insert(generationQuotes).values({
@@ -112,7 +111,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
       quoteId = quote.id;
     }
     return { quoteId, allowed: reason === "ok", reason, planCode, provider, mock: provider === "mock",
-      modelCode: "audio-scribe" as const, modelDisplayName: model.displayName, credits, available,
+      modelCode: "audio-scribe" as const, modelDisplayName: model?.displayName ?? registry?.displayName ?? "ElevenLabs Scribe v3", credits, available,
       remaining: Math.max(0, available - credits), durationMs: selection.durationMs, clipCount: selection.clips.length,
       range: selection.durationMs > 0 ? { startMs: selection.rangeStartMs, endMs: selection.rangeEndMs } : null };
   });
@@ -128,7 +127,12 @@ export async function enqueueCaption(ownerId: string, storyId: string, quoteId: 
 
 export async function generateAutoCaptions(ownerId: string, storyId: string, input: AutoCaptionInput) {
   const quote = await quoteAutoCaption(ownerId, storyId, input);
-  if (!quote.quoteId) throw new ApiError(403, quote.reason === "insufficient_credits" ? "INSUFFICIENT_CREDITS" : "PLAN_LIMIT_REACHED", "errors.planLimit");
+  if (!quote.quoteId) {
+    if (quote.reason === "provider_disabled") {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    throw new ApiError(403, quote.reason === "insufficient_credits" ? "INSUFFICIENT_CREDITS" : "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
   const job = await enqueueCaption(ownerId, storyId, quote.quoteId, randomUUID());
   const db = getDatabase();
   const { processGeneration } = await import("./worker");

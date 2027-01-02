@@ -55,6 +55,7 @@ export function AssetGalleryStage({
   archivedView,
   editable,
   isOwner = false,
+  canInpaint,
   provider = "mock",
   pagination,
   copy,
@@ -76,6 +77,7 @@ export function AssetGalleryStage({
   archivedView: boolean;
   editable: boolean;
   isOwner?: boolean;
+  canInpaint?: boolean;
   provider?: "mock" | "live";
   pagination: AssetPaginationInfo;
   copy: typeof messages.assets;
@@ -542,6 +544,7 @@ export function AssetGalleryStage({
       </div>
 
       <AssetPreviewDialog
+        universeId={universeId}
         items={previewItems}
         activeId={previewId}
         currentInspectorId={currentAssetId}
@@ -549,7 +552,7 @@ export function AssetGalleryStage({
         copy={copy}
         approvedLabel={approvedLabel}
         draftLabel={draftLabel}
-        canInpaint={isOwner && editable}
+        canInpaint={canInpaint ?? (isOwner && editable)}
         provider={provider}
         onClose={() => onPreviewIdChange(null)}
         onNavigate={(nextId) => onPreviewIdChange(nextId)}

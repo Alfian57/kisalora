@@ -212,3 +212,44 @@ export async function syncBetterAuthUserSessions(
     }),
   );
 }
+
+/**
+ * Purges Better Auth's Redis secondaryStorage session snapshots and records a
+ * revocation watermark so deleted accounts cannot keep using cached sessions.
+ */
+export async function purgeBetterAuthUserSessions(
+  userId: string,
+  options?: { extraTokens?: readonly string[]; ttlSeconds?: number },
+): Promise<void> {
+  if (!isRedisBackendActive()) return;
+
+  const activeListKey = authKey(`active-sessions-${userId}`);
+  const revokedKey = authKey(`revoked-sessions-before-${userId}`);
+  const [listRaw, prevRevokedRaw] = await Promise.all([
+    runRedisCommand((client) => client.get(activeListKey)),
+    runRedisCommand((client) => client.get(revokedKey)),
+  ]);
+
+  const tokens = new Set<string>();
+  for (const ref of parseSessionRefs(listRaw)) {
+    tokens.add(ref.token);
+  }
+  for (const token of options?.extraTokens ?? []) {
+    if (token) tokens.add(token);
+  }
+
+  const now = Date.now();
+  const prevRevoked = prevRevokedRaw ? Number(prevRevokedRaw) : 0;
+  const revokedBefore = Number.isFinite(prevRevoked) ? Math.max(now, prevRevoked) : now;
+  const revokedTtl = Math.max(86_400, Math.ceil(options?.ttlSeconds ?? 7 * 86_400));
+
+  const keysToDelete = [
+    activeListKey,
+    ...Array.from(tokens, (token) => authKey(token)),
+  ];
+
+  await Promise.all([
+    runRedisCommand((client) => client.set(revokedKey, String(revokedBefore), "EX", revokedTtl)),
+    runRedisCommand((client) => client.del(...keysToDelete)),
+  ]);
+}

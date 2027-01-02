@@ -135,6 +135,9 @@ async function renderPart(
   intermediate: boolean,
   watermark: boolean,
   fps: number,
+  masterAudioPreset: LayeredRenderManifest["masterAudioPreset"] = "raw",
+  provenanceComment?: string,
+  antiBandingExport = false,
 ) {
   const { composition, durationMs } = part;
   const duration = seconds(durationMs);
@@ -313,16 +316,44 @@ async function renderPart(
     base = wm.out;
   }
 
-  filters.push(`[${base}]format=yuv420p[video]`);
-  filters.push(audio.length === 1 ? "[silence]anull[mix]"
-    : `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0,alimiter=limit=0.95[mix]`);
+  const finalVideoChain = antiBandingExport
+    ? `[${base}]deband=range=16:1thr=0.02:2thr=0.02:3thr=0.02:blur=1,noise=alls=6:allf=t+u,format=yuv420p[video]`
+    : `[${base}]format=yuv420p[video]`;
+  filters.push(finalVideoChain);
+  const masterPreset = masterAudioPreset ?? "raw";
+  const usesLoudnorm =
+    masterPreset === "youtube_14" || masterPreset === "cinema_24" || masterPreset === "mobile_clarity";
+  const masterAudioFilter =
+    masterPreset === "youtube_14"
+      ? "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95"
+      : masterPreset === "cinema_24"
+        ? "loudnorm=I=-24:TP=-2.0:LRA=14,aresample=48000,alimiter=limit=0.95"
+        : masterPreset === "mobile_clarity"
+          ? "highpass=f=80,equalizer=f=2500:t=q:w=1.2:g=2.5,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,alimiter=limit=0.95"
+          : "alimiter=limit=0.95";
+  if (audio.length === 1) {
+    filters.push("[silence]anull[mix]");
+  } else if (usesLoudnorm) {
+    // Mix an imperceptible -100 dBFS pink dither floor so FFmpeg loudnorm never emits NaN/Inf on silent clips.
+    filters.push(`anoisesrc=d=${duration}:c=pink:r=48000:a=0.00001,aformat=channel_layouts=stereo[dither]`);
+    filters.push(
+      `${audio.join("")}[dither]amix=inputs=${audio.length + 1}:duration=first:normalize=0,${masterAudioFilter}[mix]`,
+    );
+  } else {
+    filters.push(
+      `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0,${masterAudioFilter}[mix]`,
+    );
+  }
   const qualitySide = Math.min(frame.width, frame.height);
   const bitrate = qualitySide <= 720 ? "3200k" : "7500k";
   await writeFile(join(folder, "composition.txt"), filters.join(";\n"), { mode: 0o600 });
+  const provenanceMetaArgs = !intermediate && provenanceComment
+    ? ["-metadata", `comment=${provenanceComment}`, "-metadata", "description=Created with Kisalora AI Studio"]
+    : [];
   args.push("-filter_complex_script", "composition.txt", "-map", "[video]", "-map", "[mix]",
     "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "21",
     "-maxrate", bitrate, "-bufsize", bitrate, "-pix_fmt", "yuv420p", "-r", String(fps),
-    "-t", duration, ...(intermediate ? ["-c:a", "pcm_s16le", "-f", "matroska"] : [...audioCodec, ...mp4]), output);
+    "-t", duration, ...provenanceMetaArgs, ...(intermediate ? ["-c:a", "pcm_s16le", "-f", "matroska"] : [...audioCodec, ...mp4]), output);
   await execFile("ffmpeg", args, { cwd: folder, timeout: remaining(deadline), maxBuffer: 1_000_000 });
 }
 
@@ -351,14 +382,20 @@ export async function renderComposition(
     const names: string[] = [];
     for (const [index, part] of parts.entries()) {
       const path = parts.length > 1 ? `part-${index}.mkv` : output;
-      await renderPart(directory, manifest, part, sourceFor, deadline, path, parts.length > 1, watermark, fps);
+      await renderPart(
+        directory, manifest, part, sourceFor, deadline, path, parts.length > 1, watermark, fps,
+        manifest.masterAudioPreset, manifest.provenanceComment, Boolean(manifest.antiBandingExport),
+      );
       names.push(`file ${path}\nduration ${seconds(part.durationMs)}`);
     }
     if (parts.length > 1) {
       await writeFile(join(directory, "parts.txt"), names.join("\n"), { mode: 0o600 });
+      const finalMetaArgs = manifest.provenanceComment
+        ? ["-metadata", `comment=${manifest.provenanceComment}`, "-metadata", "description=Created with Kisalora AI Studio"]
+        : [];
       await execFile("ffmpeg", [...common, "-protocol_whitelist", "file,pipe", "-f", "concat",
         "-safe", "1", "-i", "parts.txt", "-c:v", "copy", ...audioCodec, "-t", seconds(manifest.durationMs),
-        ...mp4, output], { cwd: directory, timeout: remaining(deadline), maxBuffer: 1_000_000 });
+        ...finalMetaArgs, ...mp4, output], { cwd: directory, timeout: remaining(deadline), maxBuffer: 1_000_000 });
     }
   } finally {
     await rm(directory, { recursive: true, force: true });

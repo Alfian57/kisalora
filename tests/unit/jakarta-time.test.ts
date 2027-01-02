@@ -56,6 +56,10 @@ describe("Asia/Jakarta time helpers (TEST-P1-12)", () => {
     expect(parseJakartaDateTime("2026-01-10T25:00")).toBeNull();
     expect(parseJakartaDateTime("2026-01-10T10:60")).toBeNull();
     expect(parseJakartaDateTime("2026-01-10T10:00:60")).toBeNull();
+    expect(parseJakartaDateTime("2026-02-30T10:00")).toBeNull();
+    expect(parseJakartaDateTime("2026-04-31T00:00")).toBeNull();
+    expect(parseJakartaDateTime("2026-02-29T12:00")).toBeNull();
+    expect(parseJakartaDateTime("2024-02-29T12:00")?.toISOString()).toBe("2024-02-29T05:00:00.000Z");
 
     // Bare datetime-local is interpreted strictly as UTC+7
     expect(parseJakartaDateTime("2026-12-31T07:00")?.toISOString()).toBe("2026-12-31T00:00:00.000Z");

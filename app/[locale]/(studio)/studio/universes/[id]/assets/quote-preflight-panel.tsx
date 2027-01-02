@@ -2,6 +2,7 @@
 
 import { useLocale } from "next-intl";
 import dialogs from "@/app/dialog.module.css";
+import { scanProviderFilterRisk } from "@/modules/story/provider-filter-safety";
 import css from "./quote-preflight-panel.module.css";
 
 export type PreFlightSource = {
@@ -56,6 +57,7 @@ export function QuotePreFlightPanel({
   reusableAsset,
   tokenMetrics,
   promptLabel,
+  onApplySafePrompt,
 }: {
   prompt: string;
   negativePrompt?: string;
@@ -67,11 +69,30 @@ export function QuotePreFlightPanel({
   reusableAsset?: PreFlightReusableAsset | null;
   tokenMetrics?: PreFlightTokenMetrics | null;
   promptLabel: string;
+  onApplySafePrompt?: (rewritten: string) => void;
 }) {
   const isId = useLocale() === "id";
+  const filterScan = scanProviderFilterRisk(prompt);
 
   return (
     <div className={css.root}>
+      {filterScan.risky && (
+        <div role="note" className={css.alertNotice}>
+          <strong>
+            {isId ? "Peringatan False-Positive Filter Provider (0 cr)" : "Provider Safety False-Positive Advisory (0 cr)"}
+          </strong>
+          <p className={css.noticeBody}>
+            {isId
+              ? `Frasa rawan ditolak filter otomatis: "${filterScan.findings.slice(0, 3).map((f) => f.phrase).join('", "')}". Saran aman: "${filterScan.findings[0]?.safeAlternative ?? ""}".`
+              : `Phrases prone to automated provider false-positive blocks: "${filterScan.findings.slice(0, 3).map((f) => f.phrase).join('", "')}". Safer cinematography wording: "${filterScan.findings[0]?.safeAlternative ?? ""}".`}
+          </p>
+          {onApplySafePrompt && (
+            <button type="button" onClick={() => onApplySafePrompt(filterScan.suggestedRewrite)}>
+              {isId ? "Terapkan Rephrase Sinematografi Aman" : "Apply Safe Cinematographic Rephrase"}
+            </button>
+          )}
+        </div>
+      )}
       {reusableAsset && (
         <div role="status" className={css.reuseNotice}>
           <strong>
@@ -88,8 +109,8 @@ export function QuotePreFlightPanel({
       {tokenMetrics && (
         <p className={css.tokenLine}>
           {isId
-            ? `Hemat Token v5 · ~${tokenMetrics.estimatedPromptTokens} token · ${tokenMetrics.referenceCount} ref`
-            : `Compact Token Engine v5 · ~${tokenMetrics.estimatedPromptTokens} tokens · ${tokenMetrics.referenceCount} ref`}
+            ? `Hemat Token v6 · ~${tokenMetrics.estimatedPromptTokens} token · ${tokenMetrics.referenceCount} ref`
+            : `Compact Token Engine v6 · ~${tokenMetrics.estimatedPromptTokens} tokens · ${tokenMetrics.referenceCount} ref`}
         </p>
       )}
 

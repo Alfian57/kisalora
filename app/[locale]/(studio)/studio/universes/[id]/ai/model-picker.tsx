@@ -7,6 +7,11 @@ import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { ModelSelectDropdown, type ModelSelectOption } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
+import {
+  formatModelTierLabel,
+  getModelBestFor,
+  pickRecommendedModelCode,
+} from "@/modules/generation/model-presentation";
 import type { ModelKind } from "@/modules/generation/model-registry";
 import css from "./ai-studio.module.css";
 
@@ -129,16 +134,30 @@ export function ModelPicker({
     [models, languageFilter],
   );
 
+  const recommendedCode = useMemo(
+    () => pickRecommendedModelCode(filtered, kind, locale),
+    [filtered, kind, locale],
+  );
+
   useEffect(() => {
-    if (!filtered.length) return;
+    if (loading) return;
+    if (!filtered.length) {
+      if (value !== "") {
+        onChange("", undefined);
+      }
+      return;
+    }
     const current = filtered.find((m) => m.code === value);
     if (!current || current.allowedByPlan === false) {
-      const firstAllowed = filtered.find((m) => m.allowedByPlan !== false) ?? filtered[0];
-      if (firstAllowed && firstAllowed.code !== value) {
-        onChange(firstAllowed.code, firstAllowed);
+      const preferred =
+        (recommendedCode ? filtered.find((m) => m.code === recommendedCode) : undefined)
+        ?? filtered.find((m) => m.allowedByPlan !== false)
+        ?? filtered[0];
+      if (preferred && preferred.code !== value) {
+        onChange(preferred.code, preferred);
       }
     }
-  }, [filtered, value, onChange]);
+  }, [loading, filtered, recommendedCode, value, onChange]);
 
   const selected = filtered.find((m) => m.code === value);
   const groupTitle =
@@ -161,7 +180,7 @@ export function ModelPicker({
 
   const options: ModelSelectOption[] = filtered.map((model) => {
     const locked = model.allowedByPlan === false;
-    const subParts: string[] = [model.tier];
+    const subParts: string[] = [];
     const spec = model.capabilities?.durationSpec;
     if (spec?.mode === "enum" && spec.allowedSeconds && spec.allowedSeconds.length > 0) {
       subParts.push(`${spec.allowedSeconds.join("/")}s`);
@@ -171,7 +190,7 @@ export function ModelPicker({
       subParts.push(`${model.durationSeconds}s`);
     }
     if (model.capabilities?.endFrameParam) {
-      subParts.push(isId ? "start–end frame" : "start–end frame");
+      subParts.push("start–end frame");
     }
     if (model.maxReferences && model.maxReferences > 0) {
       subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
@@ -182,10 +201,15 @@ export function ModelPicker({
     return {
       code: model.code,
       displayName: model.displayName,
-      subtitle: subParts.join(" · "),
+      bestFor: getModelBestFor(model.code, locale),
+      subtitle: subParts.join(" · ") || undefined,
+      tier: model.tier,
+      tierLabel: formatModelTierLabel(model.tier, locale),
+      recommended: model.code === recommendedCode,
+      recommendedLabel: isId ? "Rekomendasi" : "Recommended",
       rightText: `${model.credits} cr`,
       locked,
-      lockLabel: locked ? (model.requiredPlan ?? (isId ? "Upgrade" : "Upgrade")) : undefined,
+      lockLabel: locked ? (model.requiredPlan ?? "Upgrade") : undefined,
     };
   });
 
@@ -213,6 +237,13 @@ export function ModelPicker({
           onChange(code, picked);
         }}
       />
+      {!loading && filtered.length === 0 && (
+        <small className={css.muted} role="status">
+          {isId
+            ? "Semua model untuk kategori ini sedang tidak tersedia saat ini."
+            : "No models are currently available for this category."}
+        </small>
+      )}
       {filtered.some((m) => m.allowedByPlan === false) && (
         <small className={css.muted} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <Icon name="lock" size={12} />

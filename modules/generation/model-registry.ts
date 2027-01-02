@@ -1,10 +1,40 @@
 export const modelKinds = ["image", "video", "llm", "audio"] as const;
 export type ModelKind = (typeof modelKinds)[number];
 
-export const activeAiProviders = ["elevenlabs", "vertex", "alibaba"] as const;
+export const activeAiProviders = ["elevenlabs", "vertex", "alibaba", "nexabot"] as const;
 export type ActiveAiProvider = (typeof activeAiProviders)[number];
 
-export const modelProviders = ["elevenlabs", "vertex", "alibaba", "mock"] as const;
+export const llmSupportedProviders = ["vertex", "alibaba", "nexabot"] as const;
+export type LlmSupportedProvider = (typeof llmSupportedProviders)[number];
+
+export function isLlmSupportedProvider(value: string): value is LlmSupportedProvider {
+  return value === "vertex" || value === "alibaba" || value === "nexabot";
+}
+
+export const PROVIDER_DISPLAY_NAMES: Readonly<Record<ActiveAiProvider, string>> = {
+  elevenlabs: "ElevenLabs Creator",
+  vertex: "Google Vertex AI",
+  alibaba: "Alibaba Cloud Model Studio",
+  nexabot: "NexaBot",
+};
+
+export const PROVIDER_SHORT_LABELS: Readonly<Record<ActiveAiProvider, string>> = {
+  elevenlabs: "ElevenLabs",
+  vertex: "Vertex AI",
+  alibaba: "Alibaba",
+  nexabot: "NexaBot",
+};
+
+export function getProviderDisplayName(provider: string | null | undefined, options?: { short?: boolean }): string {
+  if (!provider) return "AI";
+  if (provider === "mock") return "Mock";
+  if (provider === "elevenlabs" || provider === "vertex" || provider === "alibaba" || provider === "nexabot") {
+    return options?.short ? PROVIDER_SHORT_LABELS[provider] : PROVIDER_DISPLAY_NAMES[provider];
+  }
+  return provider;
+}
+
+export const modelProviders = ["elevenlabs", "vertex", "alibaba", "nexabot", "mock"] as const;
 export type ModelProvider = (typeof modelProviders)[number];
 
 export const modelTiers = ["draft", "standard", "premium"] as const;
@@ -25,7 +55,13 @@ export const audioAssetCategories = [
 ] as const;
 export type AudioAssetCategory = (typeof audioAssetCategories)[number];
 
-export type EndFrameParamName = "end_frame" | "last_frame" | "tail_image_url" | "end_image_url" | "last_frame_url";
+export type EndFrameParamName =
+  | "end_frame"
+  | "last_frame"
+  | "end_image"
+  | "tail_image_url"
+  | "end_image_url"
+  | "last_frame_url";
 
 export type ModelDurationSpec = {
   mode: "enum" | "range";
@@ -46,6 +82,13 @@ export type ModelOperation =
   | "alibaba_video"
   | "vertex_llm"
   | "alibaba_llm"
+  | "nexabot_premium_image"
+  | "nexabot_premium_video"
+  | "nexabot_omni_video"
+  | "nexabot_voice"
+  | "nexabot_sfx"
+  | "nexabot_music"
+  | "nexabot_llm"
   | "lipsync"
   | "tts"
   | "dialogue"
@@ -77,6 +120,7 @@ export type ModelCapabilities = {
   supportedAspectRatios?: readonly AspectRatio[];
   durationSeconds?: number;
   durationSpec?: ModelDurationSpec;
+  flatPerGeneration?: boolean;
   creditsPerSecond?: number;
   costMicroUsdPerSecond?: number;
   minBillableSeconds?: number;
@@ -133,11 +177,12 @@ export type ModelRegistryEntry = {
 export const MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT = 4_200; // $0.0042 / credit
 
 /**
- * Verified 3-provider model catalog (2026-12-28):
+ * Verified 4-provider model catalog (official provider pricing re-verified 2026-12-31 + opt-in NexaBot):
  * - Alibaba Cloud Model Studio (Singapore ap-southeast-1): 3 image, 2 video, 3 LLM
  * - Google Vertex AI: 2 image, 4 video, 3 LLM
  * - ElevenLabs Creator: 14 audio + 1 optional per-second lipsync
- * Total: 33 active models (all <= $0.0042/cr ceiling; zero OpenRouter; zero ElevenLabs Flows).
+ * - NexaBot (opt-in, disabled by default): 1 image, 2 video, 1 LLM, 3 audio
+ * Total: 40 active models (all <= $0.0042/cr ceiling; zero OpenRouter; zero ElevenLabs Flows).
  */
 export const modelRegistry: readonly ModelRegistryEntry[] = [
   // ── IMAGE MODELS (6: 3 Alibaba + 2 Vertex Nano Banana + 1 Alibaba Pro) ──
@@ -309,8 +354,34 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       syncSource: "provider_spec",
     },
   },
+  {
+    code: "image-nexabot-muse2",
+    version: 1,
+    kind: "image",
+    displayName: "NexaVids 2.0 Image (Muse 2)",
+    provider: "nexabot",
+    endpoint: "nexabot/premium/nexavids-img",
+    tier: "standard",
+    credits: 3,
+    estimatedCostMicroUsd: 7_000,
+    sortOrder: 70,
+    capabilities: {
+      operation: "nexabot_premium_image",
+      providerModelId: "nexavids",
+      minReferences: 0,
+      maxReferences: 10,
+      supportedAspectRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+      supportsNegativePrompt: false,
+      allowWelcomeCredits: true,
+      maxInputChars: 3500,
+      estimatedBytes: 8_000_000,
+      resolution: "2K",
+      supportedResolutions: ["2K"],
+      syncSource: "provider_spec",
+    },
+  },
 
-  // ── VIDEO MODELS (7: 4 Vertex + 2 Alibaba + 1 ElevenLabs Lip Sync) ──
+  // ── VIDEO MODELS (9: 4 Vertex + 2 Alibaba + 2 NexaBot + 1 ElevenLabs Lip Sync) ──
   {
     code: "video-preview-4s",
     version: 2,
@@ -372,8 +443,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     provider: "alibaba",
     endpoint: "alibaba/video/happywan",
     tier: "draft",
-    credits: 60,
-    estimatedCostMicroUsd: 250_000,
+    credits: 50,
+    estimatedCostMicroUsd: 206_500,
     sortOrder: 115,
     capabilities: {
       operation: "alibaba_video",
@@ -391,12 +462,12 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
         wireType: "number",
         supportsAutoSplit: true,
       },
-      creditsPerSecond: 12,
-      costMicroUsdPerSecond: 50_000,
+      creditsPerSecond: 10,
+      costMicroUsdPerSecond: 41_300,
       videoRateByResolution: {
-        "480p": { creditsPerSecond: 12, costMicroUsdPerSecond: 50_000 },
-        "720p": { creditsPerSecond: 25, costMicroUsdPerSecond: 100_000 },
-        "1080p": { creditsPerSecond: 50, costMicroUsdPerSecond: 200_000 },
+        "480p": { creditsPerSecond: 10, costMicroUsdPerSecond: 41_300 },
+        "720p": { creditsPerSecond: 20, costMicroUsdPerSecond: 82_500 },
+        "1080p": { creditsPerSecond: 40, costMicroUsdPerSecond: 165_000 },
       },
       chargesVideoReferenceSeconds: true,
       endFrameParam: "last_frame",
@@ -496,6 +567,85 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       supportsNegativePrompt: false,
       maxInputChars: 2500,
       estimatedBytes: 150_000_000,
+      resolution: "720p",
+      supportedResolutions: ["720p", "1080p"],
+      syncSource: "provider_spec",
+    },
+  },
+  {
+    code: "video-nexabot-omni",
+    version: 1,
+    kind: "video",
+    displayName: "NexaBot Omni Flash 1.2 (3–15s)",
+    provider: "nexabot",
+    endpoint: "nexabot/api/omni_flash",
+    tier: "draft",
+    credits: 6,
+    estimatedCostMicroUsd: 20_000,
+    sortOrder: 140,
+    capabilities: {
+      operation: "nexabot_omni_video",
+      providerModelId: "omni_flash",
+      minReferences: 0,
+      maxReferences: 5,
+      supportedAspectRatios: ["16:9", "9:16"],
+      durationSeconds: 8,
+      durationSpec: {
+        mode: "range",
+        minSeconds: 3,
+        maxSeconds: 15,
+        stepSeconds: 1,
+        defaultSeconds: 8,
+        wireType: "number",
+        supportsAutoSplit: true,
+      },
+      flatPerGeneration: true,
+      supportsVideoReference: true,
+      supportsNativeAudio: true,
+      supportsNegativePrompt: false,
+      allowWelcomeCredits: true,
+      maxInputChars: 2500,
+      estimatedBytes: 120_000_000,
+      resolution: "720p",
+      supportedResolutions: ["720p", "1080p"],
+      syncSource: "provider_spec",
+    },
+  },
+  {
+    code: "video-nexabot-muse2",
+    version: 1,
+    kind: "video",
+    displayName: "NexaVids 2.0 · Muse 2 (4–30s)",
+    provider: "nexabot",
+    endpoint: "nexabot/premium/nexavids",
+    tier: "standard",
+    credits: 10,
+    estimatedCostMicroUsd: 32_000,
+    sortOrder: 145,
+    capabilities: {
+      operation: "nexabot_premium_video",
+      providerModelId: "nexavids",
+      minReferences: 0,
+      maxReferences: 14,
+      supportedAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+      durationSeconds: 10,
+      durationSpec: {
+        mode: "range",
+        minSeconds: 4,
+        maxSeconds: 30,
+        stepSeconds: 1,
+        defaultSeconds: 10,
+        wireType: "number",
+        supportsAutoSplit: true,
+      },
+      flatPerGeneration: true,
+      endFrameParam: "end_image",
+      supportsVideoReference: true,
+      supportsNativeAudio: true,
+      supportsNegativePrompt: false,
+      allowWelcomeCredits: true,
+      maxInputChars: 3500,
+      estimatedBytes: 160_000_000,
       resolution: "720p",
       supportedResolutions: ["720p", "1080p"],
       syncSource: "provider_spec",
@@ -773,8 +923,30 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       syncSource: "provider_spec",
     },
   },
+  {
+    code: "llm-nexabot-chat",
+    version: 1,
+    kind: "llm",
+    displayName: "Nexa LLM (Text)",
+    provider: "nexabot",
+    endpoint: "nexabot/chat/nexa-llm",
+    tier: "draft",
+    credits: 1,
+    estimatedCostMicroUsd: 2_000,
+    sortOrder: 260,
+    capabilities: {
+      operation: "nexabot_llm",
+      providerModelId: "nexa-llm",
+      supportsVision: false,
+      supportsStructuredOutput: true,
+      allowWelcomeCredits: true,
+      maxInputChars: 12_000,
+      maxOutputTokens: 2_500,
+      syncSource: "provider_spec",
+    },
+  },
 
-  // ── AUDIO MODELS (14 — ElevenLabs Creator) ──
+  // ── AUDIO MODELS (17: 14 ElevenLabs Creator + 3 NexaBot) ──
   {
     code: "voice-flash",
     version: 2,
@@ -900,8 +1072,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     provider: "elevenlabs",
     endpoint: "elevenlabs/sound-generation/eleven_text_to_sound_v3",
     tier: "standard",
-    credits: 15,
-    estimatedCostMicroUsd: 60_000,
+    credits: 10,
+    estimatedCostMicroUsd: 40_000,
     sortOrder: 335,
     capabilities: {
       operation: "sfx",
@@ -1136,6 +1308,86 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       syncSource: "provider_spec",
     },
   },
+  {
+    code: "voice-nexabot",
+    version: 1,
+    kind: "audio",
+    displayName: "NexaBot Voice (ElevenLabs v4)",
+    provider: "nexabot",
+    endpoint: "nexabot/voice/eleven_v4",
+    tier: "draft",
+    credits: 2,
+    estimatedCostMicroUsd: 2_000,
+    sortOrder: 380,
+    capabilities: {
+      operation: "nexabot_voice",
+      providerModelId: "eleven_v4",
+      audioCategory: "voice",
+      minReferences: 0,
+      maxReferences: 0,
+      allowWelcomeCredits: true,
+      maxInputChars: 4000,
+      estimatedBytes: 15_000_000,
+      syncSource: "provider_spec",
+    },
+  },
+  {
+    code: "audio-nexabot-sfx",
+    version: 1,
+    kind: "audio",
+    displayName: "NexaBot Sound Effects v3",
+    provider: "nexabot",
+    endpoint: "nexabot/sound-effect/eleven_v3",
+    tier: "draft",
+    credits: 2,
+    estimatedCostMicroUsd: 2_000,
+    sortOrder: 385,
+    capabilities: {
+      operation: "nexabot_sfx",
+      providerModelId: "eleven_text_to_sound_v3",
+      audioCategory: "sfx",
+      minReferences: 0,
+      maxReferences: 0,
+      allowWelcomeCredits: true,
+      durationSeconds: 5,
+      durationSpec: {
+        mode: "range",
+        minSeconds: 1,
+        maxSeconds: 22,
+        stepSeconds: 1,
+        defaultSeconds: 5,
+        wireType: "number",
+        supportsAutoSplit: false,
+      },
+      supportsLoop: true,
+      maxInputChars: 500,
+      estimatedBytes: 10_000_000,
+      syncSource: "provider_spec",
+    },
+  },
+  {
+    code: "audio-nexabot-music",
+    version: 1,
+    kind: "audio",
+    displayName: "NexaBot AI Music",
+    provider: "nexabot",
+    endpoint: "nexabot/api/music",
+    tier: "draft",
+    credits: 4,
+    estimatedCostMicroUsd: 10_000,
+    sortOrder: 390,
+    capabilities: {
+      operation: "nexabot_music",
+      providerModelId: "music",
+      audioCategory: "music",
+      minReferences: 0,
+      maxReferences: 0,
+      allowWelcomeCredits: true,
+      maxInputChars: 1500,
+      estimatedBytes: 25_000_000,
+      syncSource: "provider_spec",
+    },
+  },
 ] as const;
 
 export const allModelCodes = modelRegistry.map((m) => m.code);
@@ -1161,21 +1413,28 @@ export const defaultPlanAllowedModels = {
     "image-wan-standard",
     "image-qwen-text",
     "image-reference",
+    "image-nexabot-muse2",
     "video-preview-4s",
     "video-happywan-draft",
     "video-omni-flash",
     "video-wan-standard",
+    "video-nexabot-omni",
+    "video-nexabot-muse2",
     "llm-qwen-flash",
     "llm-gemini-flash-lite",
     "llm-qwen-plus",
     "llm-gemini-flash",
+    "llm-nexabot-chat",
     "voice-flash",
     "voice-en",
     "voice-id",
     "voice-v3",
+    "voice-nexabot",
     "audio-dialogue",
     "audio-sfx",
+    "audio-nexabot-sfx",
     "audio-music",
+    "audio-nexabot-music",
     "audio-stem-separation",
     "audio-scribe",
     "audio-isolation",
@@ -1187,10 +1446,13 @@ export const defaultPlanAllowedModels = {
     "image-reference",
     "image-nano-banana-3",
     "image-wan-pro",
+    "image-nexabot-muse2",
     "video-preview-4s",
     "video-happywan-draft",
     "video-omni-flash",
     "video-wan-standard",
+    "video-nexabot-omni",
+    "video-nexabot-muse2",
     "video-veo-fast-8s",
     "video-lipsync",
     "llm-qwen-flash",
@@ -1198,13 +1460,17 @@ export const defaultPlanAllowedModels = {
     "llm-qwen-plus",
     "llm-gemini-flash",
     "llm-qwen-max",
+    "llm-nexabot-chat",
     "voice-flash",
     "voice-en",
     "voice-id",
     "voice-v3",
+    "voice-nexabot",
     "audio-dialogue",
     "audio-sfx",
+    "audio-nexabot-sfx",
     "audio-music",
+    "audio-nexabot-music",
     "audio-video-to-music",
     "audio-stem-separation",
     "audio-scribe",

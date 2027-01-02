@@ -60,7 +60,7 @@ const jobSchema = z.object({
     modelCode: z.string(),
     assetId: z.uuid().nullable(),
     errorCode: z.string().nullable(),
-    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "openrouter", "direct"]),
+    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "nexabot", "openrouter", "direct"]),
   }),
 });
 
@@ -93,6 +93,7 @@ export type AiPromptWorkbenchProps = {
   autoPromptText?: string;
   compact?: boolean;
   inDialog?: boolean;
+  promptExpandAvailable?: boolean;
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
   onReferencesChange?: (references: string[]) => void;
@@ -128,6 +129,7 @@ export function AiPromptWorkbench({
   autoPromptText,
   compact = false,
   inDialog = false,
+  promptExpandAvailable = true,
   applyLabel,
   onPromptChange,
   onReferencesChange,
@@ -156,7 +158,7 @@ export function AiPromptWorkbench({
       ? locale === "id" ? "voice-id" : "voice-en"
       : (fixedKind ?? initialKind) === "video"
         ? "video-preview-4s"
-        : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
+        : (externalReferences?.length || initialReference) ? "image-reference" : "image-wan-standard",
   );
   const selectedModel = availableModels.find((model) => model.code === selectedModelCode);
 
@@ -190,6 +192,8 @@ export function AiPromptWorkbench({
   const [durationSeconds, setDurationSeconds] = useState<number>(4);
   const [resolution, setResolution] = useState<"480p" | "720p" | "1080p" | "1K" | "2K" | "4K" | "">("");
   const [nativeAudio, setNativeAudio] = useState(false);
+  const [audioMode, setAudioMode] = useState<"diegetic_only" | "diegetic_and_dialogue" | "full_score">("diegetic_only");
+  const [videoInputMode, setVideoInputMode] = useState<"start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only">("start_frame");
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
   const [consent, setConsent] = useState(false);
@@ -205,7 +209,7 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio, audioMode, videoInputMode,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
@@ -226,7 +230,13 @@ export function AiPromptWorkbench({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model.");
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? t("providerDisabled")
+            : (isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model."),
+        );
         return;
       }
       const json = (await res.json()) as { data?: { expandedPrompt?: string; family?: string } };
@@ -291,27 +301,55 @@ export function AiPromptWorkbench({
     return true;
   })();
 
+  const activeJobId = activeJob?.id ?? null;
+  const activeJobStatus = activeJob?.status ?? null;
+
   useEffect(() => {
-    if (!activeJob || terminalStatuses.has(activeJob.status)) return;
-    const timer = window.setInterval(async () => {
+    if (!activeJobId || !activeJobStatus || terminalStatuses.has(activeJobStatus)) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+
+    async function poll() {
       try {
-        const res = await fetch(`/api/v1/generation/jobs/${activeJob.id}`);
-        if (!res.ok) return;
+        const res = await fetch(`/api/v1/generation/jobs/${activeJobId}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          timer = window.setTimeout(() => void poll(), 2000);
+          return;
+        }
         const parsed = jobSchema.safeParse(await res.json());
-        if (!parsed.success) return;
+        if (controller.signal.aborted) return;
+        if (!parsed.success) {
+          timer = window.setTimeout(() => void poll(), 2000);
+          return;
+        }
         setActiveJob(parsed.data.data);
         if (parsed.data.data.status === "COMPLETED") {
           notifySuccess(t("jobCompleted"));
           router.refresh();
-        } else if (parsed.data.data.status === "FAILED") {
+          return;
+        }
+        if (parsed.data.data.status === "FAILED") {
           notifyError(t("requestFailed"));
+          return;
+        }
+        if (terminalStatuses.has(parsed.data.data.status)) {
+          return;
         }
       } catch {
-        // Retry on next poll
+        if (controller.signal.aborted) return;
       }
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [activeJob, router, t]);
+      timer = window.setTimeout(() => void poll(), 2000);
+    }
+
+    timer = window.setTimeout(() => void poll(), 2000);
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeJobId, activeJobStatus, router, t]);
 
   function updatePrompt(next: string) {
     setPrompt(next);
@@ -326,7 +364,13 @@ export function AiPromptWorkbench({
     setError("");
     onReferencesChange?.(nextRefs);
     if (nextRefs.length > 0 && activeKind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
-      const refCapable = availableModels.find(
+      // Stay within the same provider first to prevent cross-engine style/palette drift
+      const sameProvider = availableModels.find(
+        (m) => m.allowedByPlan !== false && m.provider === selectedModel?.provider && (m.maxReferences ?? 0) >= nextRefs.length,
+      ) ?? availableModels.find(
+        (m) => m.allowedByPlan !== false && m.provider === selectedModel?.provider && (m.maxReferences ?? 0) > 0,
+      );
+      const refCapable = sameProvider ?? availableModels.find(
         (m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) >= nextRefs.length,
       ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
       if (refCapable) {
@@ -344,13 +388,7 @@ export function AiPromptWorkbench({
     setError("");
     setQuote(null);
     try {
-      const modelCode = selectedModelCode || (
-        activeKind === "audio"
-          ? language === "id" ? "voice-id" : "voice-en"
-          : activeKind === "video"
-            ? "video-preview-4s"
-            : references.length > 0 ? "image-reference" : "image-draft"
-      );
+      const modelCode = selectedModelCode || selectedModel.code;
 
       const parameters = activeKind === "audio"
         ? { text: prompt.trim(), language, feature, ...(title.trim() ? { title: title.trim() } : {}) }
@@ -361,7 +399,12 @@ export function AiPromptWorkbench({
             ...(resolution ? { resolution } : {}),
             ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
             ...(grayClayStep && feature === "place" && activeKind === "image" ? { grayClayStep } : {}),
-            ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
+            ...(activeKind === "video" ? {
+              durationSeconds,
+              videoInputMode,
+              generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio),
+              ...(nativeAudio && selectedModel?.capabilities?.supportsNativeAudio ? { audioMode } : {}),
+            } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
             ...(locationVersionId ? { locationVersionId } : {}),
@@ -394,6 +437,8 @@ export function AiPromptWorkbench({
         const code = body?.error?.code;
         if (code === "PLAN_LIMIT_REACHED") {
           setError(t("lockedBody", { plan: planCode }));
+        } else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          setError(t("providerDisabled"));
         } else if (code === "CONTENT_POLICY_VIOLATION") {
           setError(t("contentPolicyViolation"));
         } else if (code === "MODERATION_UNAVAILABLE") {
@@ -427,7 +472,9 @@ export function AiPromptWorkbench({
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
-        if (code === "CONTENT_POLICY_VIOLATION") {
+        if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          setError(t("providerDisabled"));
+        } else if (code === "CONTENT_POLICY_VIOLATION") {
           setError(t("contentPolicyViolation"));
         } else if (code === "MODERATION_UNAVAILABLE") {
           setError(t("moderationUnavailable"));
@@ -445,7 +492,7 @@ export function AiPromptWorkbench({
         modelCode: quote.modelCode,
         assetId: null,
         errorCode: null,
-        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "vertex"),
+        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "alibaba"),
       });
       setQuote(null);
       notifySuccess(t("jobSubmitted"));
@@ -502,7 +549,7 @@ export function AiPromptWorkbench({
     .filter((m) => m.allowedByPlan !== false)
     .reduce((best, m) => Math.max(best, m.maxReferences ?? 0), 0);
   const pickerMaxRefs = activeKind === "video"
-    ? 1
+    ? Math.max(1, selectedModel?.maxReferences ?? 1)
     : (selectedModel?.maxReferences ?? 0) > 0
       ? selectedModel!.maxReferences!
       : Math.max(allowedMaxRefs, 6);
@@ -524,11 +571,7 @@ export function AiPromptWorkbench({
                   setKind(mode);
                   setQuote(null);
                   setError("");
-                  setSelectedModelCode(
-                    mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                      : mode === "video" ? "video-preview-4s"
-                        : references.length > 0 ? "image-reference" : "image-draft",
-                  );
+                  setSelectedModelCode("");
                   setResolution("");
                 }}
               >
@@ -549,7 +592,9 @@ export function AiPromptWorkbench({
             setSelectedModelCode(code);
             setResolution("");
             const nextSpec = model?.capabilities?.durationSpec;
-            if (nextSpec) {
+            if (code === "video-happywan-draft" && planCode === "explorer") {
+              setDurationSeconds(3);
+            } else if (nextSpec) {
               setDurationSeconds(nextSpec.defaultSeconds);
             } else if (model?.durationSeconds) {
               setDurationSeconds(model.durationSeconds);
@@ -575,11 +620,11 @@ export function AiPromptWorkbench({
               <Icon name="sparkles" size={13} />{t("autoPrompt")}
             </button>
           )}
-          {activeKind !== "audio" && (
+          {activeKind !== "audio" && promptExpandAvailable && (
             <button
               type="button"
               className={css.chip}
-              disabled={busy || expandingPrompt || !prompt.trim()}
+              disabled={busy || expandingPrompt || !prompt.trim() || !selectedModel}
               onClick={() => void expandPromptForModel()}
             >
               <Icon name="sparkles" size={13} />
@@ -681,11 +726,36 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
-            <label className={`${css.checkRow} ${css.spanFull}`}>
-              <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
-              <span>{generation("nativeAudio")}</span>
+          {activeKind === "video" && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Mode Input Video" : "Video Input Mode"}</FieldCaption>
+              <select value={videoInputMode} disabled={busy} onChange={(e) => { setVideoInputMode(e.target.value as typeof videoInputMode); setQuote(null); }}>
+                <option value="start_frame">{isId ? "Start Frame (Anti-Duplikat)" : "Start Frame (Anti-Duplicate)"}</option>
+                <option value="start_end_frame">{isId ? "Start + End Frame" : "Start + End Frame"}</option>
+                <option value="reference_ingredients">{isId ? "Reference Ingredients (Multi-Ref / R2V)" : "Reference Ingredients (Multi-Ref / R2V)"}</option>
+                <option value="multi_angle_sequence">{isId ? "Multi-Angle Sequence" : "Multi-Angle Sequence"}</option>
+                <option value="text_only">{isId ? "Text Only" : "Text Only"}</option>
+              </select>
             </label>
+          )}
+
+          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
+            <>
+              <label className={`${css.checkRow} ${css.spanFull}`}>
+                <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
+                <span>{generation("nativeAudio")}</span>
+              </label>
+              {nativeAudio && (
+                <label className={`${css.field} ${css.spanFull}`}>
+                  <FieldCaption>{isId ? "Mode Audio Video" : "Video Audio Mode"}</FieldCaption>
+                  <select value={audioMode} disabled={busy} onChange={(e) => { setAudioMode(e.target.value as typeof audioMode); setQuote(null); }}>
+                    <option value="diegetic_only">{isId ? "Diegetic Foley Bersih (Tanpa Musik AI · Disarankan)" : "Clean Diegetic Foley Only (No AI Music · Recommended)"}</option>
+                    <option value="diegetic_and_dialogue">{isId ? "Foley + Dialog Tertulis (Tanpa Musik AI)" : "Diegetic Foley + Scripted Dialogue (No AI Music)"}</option>
+                    <option value="full_score">{isId ? "Audio Penuh (Izinkan Musik)" : "Full Audio (Allow Music)"}</option>
+                  </select>
+                </label>
+              )}
+            </>
           )}
           {activeKind === "image" && feature === "place" && (
             <>

@@ -83,6 +83,7 @@
   "contentPolicyViolation": "This request did not pass safety and content policy checks. Review your prompt, references, or model eligibility.",
   "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
   "unsupportedVoice": "Select a curated voice or an approved synthetic character voice designed in this project.",
+  "providerDisabled": "This AI provider or model is temporarily unavailable. Please choose another available model.",
   "approveFailed": "Could not approve the asset.",
   "cancelFailed": "Could not request cancellation.",
   "cancelRequested": "Cancellation requested",

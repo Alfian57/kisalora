@@ -1,7 +1,7 @@
 import busboy from "busboy";
 import { randomInt, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import sharp from "sharp";
 import type { Database } from "@/db/connect";
@@ -304,9 +304,11 @@ export async function canReadUserAvatar(
   const [publicProfile] = await db
     .select({ id: creatorProfiles.id })
     .from(creatorProfiles)
+    .innerJoin(user, eq(user.id, creatorProfiles.ownerUserId))
     .where(and(
       eq(creatorProfiles.ownerUserId, normalizedTargetId),
       eq(creatorProfiles.isPublic, true),
+      isNull(user.deletedAt),
       notActivelyBanned(creatorProfiles.ownerUserId),
     ))
     .limit(1);
@@ -323,6 +325,7 @@ export async function canReadUserAvatar(
       and(
         eq(universes.ownerUserId, viewer.id),
         eq(universeMembers.userId, normalizedTargetId),
+        isNull(universes.deletedAt),
       ),
     )
     .limit(1);
@@ -336,6 +339,7 @@ export async function canReadUserAvatar(
       and(
         eq(universes.ownerUserId, normalizedTargetId),
         eq(universeMembers.userId, viewer.id),
+        isNull(universes.deletedAt),
       ),
     )
     .limit(1);
@@ -347,10 +351,12 @@ export async function canReadUserAvatar(
     .select({ universeId: universeMembers.universeId })
     .from(universeMembers)
     .innerJoin(peerMembers, eq(peerMembers.universeId, universeMembers.universeId))
+    .innerJoin(universes, eq(universes.id, universeMembers.universeId))
     .where(
       and(
         eq(universeMembers.userId, viewer.id),
         eq(peerMembers.userId, normalizedTargetId),
+        isNull(universes.deletedAt),
       ),
     )
     .limit(1);
@@ -384,7 +390,7 @@ export async function serveUserAvatar(
   const [target] = await db
     .select({ image: user.image })
     .from(user)
-    .where(eq(user.id, normalizedTargetId))
+    .where(and(eq(user.id, normalizedTargetId), isNull(user.deletedAt)))
     .limit(1);
   const avatarId = parseAvatarId(target?.image);
   if (!avatarId) {

@@ -6,9 +6,14 @@ import { StudioPagination } from "@/app/studio-pagination";
 import { getDatabase } from "@/db/client";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
-import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { estimatePlanOutputSummary, formatExportDuration } from "@/modules/plans/pricing-display";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+  listEffectiveAvailableModels,
+} from "@/modules/generation/provider-availability";
 import { billingActivity } from "@/modules/billing/service";
 import { listTopUpPacks } from "@/modules/billing/topups";
 import type { ActivePromoOffer } from "@/modules/billing/vouchers";
@@ -40,16 +45,20 @@ export async function BillingControls({
   selectedInterval?: "month" | "year" | null;
   purchasesPage?: number;
 }) {
-  const [locale, { billing: copy, publicInfo, landing, currencySelector }, t, pricing, format, activity, catalog, activeTopUpPacks] = await Promise.all([
+  const db = getDatabase();
+  const [locale, { billing: copy, publicInfo, landing, currencySelector }, t, pricing, format, activity, catalog, activeTopUpPacks, effectiveModels, providerAvailability] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
     getTranslations("pricing"),
     getFormatter(),
-    billingActivity(getDatabase(), ownerId, { page: purchasesPage, limit: 15 }),
+    billingActivity(db, ownerId, { page: purchasesPage, limit: 15 }),
     activePlanCatalog(),
-    listTopUpPacks(getDatabase()),
+    listTopUpPacks(db),
+    listEffectiveAvailableModels(db, { ignoreGenerationOff: true }),
+    getProviderAvailabilityMap(db),
   ]);
+  const activeModelCodes = new Set(effectiveModels.map((m) => m.code));
   const isId = locale === "id";
   const { purchases, purchasesPagination, subscription, scheduledPlan, scheduledBillingInterval } = activity;
   const simulation = mode === "mock";
@@ -85,7 +94,9 @@ export async function BillingControls({
       const isCurrent = code === currentPlan;
       const isScheduled = code === scheduledPlan;
       const isRecommended = code === "creator" && !isCurrent;
-      const allowedEntries = (plan.limits.allowedModelCodes ?? [])
+      const effectiveLimits = applyProviderFallbacksToPlanLimits(plan.limits, providerAvailability);
+      const allowedEntries = (effectiveLimits.allowedModelCodes ?? [])
+        .filter((m) => activeModelCodes.has(m))
         .map((m) => getModelRegistryEntry(m))
         .filter((e): e is NonNullable<typeof e> => e !== undefined && modelPermittedByContentPolicy(e.code, true));
       const imgCount = allowedEntries.filter((e) => e.kind === "image").length;
@@ -104,8 +115,15 @@ export async function BillingControls({
               : (isId ? "Tim & agensi" : "Studio & teams");
 
       const specs = [
+        { label: isId ? "Estimasi output" : "Est. output", value: estimatePlanOutputSummary(plan.limits.credits, plan.limits.creditPeriod, locale) },
         { label: landing.plans.worlds, value: format.number(plan.limits.universes) },
         { label: landing.plans.characters, value: `${format.number(plan.limits.characters)} ${isId ? "/ dunia" : "/ world"}` },
+        {
+          label: isId ? "Lokasi & cerita" : "Places & stories",
+          value: isId
+            ? `${format.number(plan.limits.locations)} lokasi · ${format.number(plan.limits.stories)} cerita`
+            : `${format.number(plan.limits.locations)} places · ${format.number(plan.limits.stories)} stories`,
+        },
         { label: landing.plans.storage, value: formatStorage(plan.limits.storageBytes) },
         {
           label: isId ? "Kolaborator" : "Collaborators",

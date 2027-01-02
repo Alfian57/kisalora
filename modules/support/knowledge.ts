@@ -4,7 +4,13 @@ import { resolve } from "node:path";
 import enMessages from "@/messages/en.json";
 import idMessages from "@/messages/id.json";
 import { getDatabase } from "@/db/client";
+import { cachedRead } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+} from "@/modules/generation/provider-availability";
 import { listModels } from "@/modules/generation/service";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { PERMANENT_VOUCHER_CODE } from "@/modules/billing/vouchers";
@@ -207,7 +213,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:credits:en",
       title: "AI Credits & Optional Top-Up Packs",
       source: "Billing & Credits",
-      text: "Every AI generation (image, video, voice, or storyboard LLM) reserves credits based on the selected model and commits them once finished. Optional one-time top-up packs are available on all plans in USD via Dodo Payments: Starter Boost ($9.99 / 300 credits), Creator Boost ($27.99 / 1,000 credits), Studio Boost ($59.99 / 2,500 credits), and Production Mega ($129.99 / 6,000 credits). Purchased top-up credits remain valid while your account is active and are non-transferable with no cash value.",
+      text: "Every AI generation (image, video, voice, or storyboard LLM) reserves credits based on the selected model and commits them once finished. Optional one-time top-up packs are available on all plans in USD via Dodo Payments: Starter Boost ($9.99 / 500 credits), Creator Boost ($27.99 / 1,600 credits), Studio Boost ($59.99 / 3,800 credits), and Production Mega ($129.99 / 9,000 credits). Purchased top-up credits remain valid while your account is active and are non-transferable with no cash value.",
       href: "/en/studio/billing",
       locale: "en",
       topic: "credits",
@@ -217,7 +223,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:credits:id",
       title: "Kredit AI & Paket Top-Up Opsional",
       source: "Tagihan & Kredit",
-      text: "Setiap generasi AI (gambar, video, suara, atau LLM naskah) memotong kredit sesuai model yang dipilih; jika gagal, kredit dikembalikan otomatis. Paket top-up sekali bayar dalam USD via Dodo Payments tersedia untuk semua paket: Starter Boost ($9.99 / 300 kredit), Creator Boost ($27.99 / 1.000 kredit), Studio Boost ($59.99 / 2.500 kredit), dan Production Mega ($129.99 / 6.000 kredit). Kredit top-up berlaku selama akun aktif, tidak dapat dipindahtangankan, dan tidak dapat diuangkan.",
+      text: "Setiap generasi AI (gambar, video, suara, atau LLM naskah) memotong kredit sesuai model yang dipilih; jika gagal, kredit dikembalikan otomatis. Paket top-up sekali bayar dalam USD via Dodo Payments tersedia untuk semua paket: Starter Boost ($9.99 / 500 kredit), Creator Boost ($27.99 / 1.600 kredit), Studio Boost ($59.99 / 3.800 kredit), dan Production Mega ($129.99 / 9.000 kredit). Kredit top-up berlaku selama akun aktif, tidak dapat dipindahtangankan, dan tidak dapat diuangkan.",
       href: "/id/studio/billing",
       locale: "id",
       topic: "credits",
@@ -227,7 +233,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:refund:en",
       title: "Refund & Cancellation Policy",
       source: "Refund Policy",
-      text: "All paid subscriptions and top-up packs are billed in USD through Dodo Payments (Merchant of Record). Cancel recurring renewal anytime from Studio Billing or the Dodo customer portal. Unused initial subscriptions and unopened credit top-up packs qualify for a 14-calendar-day refund—email support@kisalora.studio with your account email and Dodo invoice ID.",
+      text: "All paid subscriptions and top-up packs are billed in USD through Dodo Payments (Merchant of Record). Cancel recurring renewal anytime from Studio Billing or the Dodo customer portal. Unused initial subscriptions and unopened credit top-up packs qualify for a 14-calendar-day refund—open the settled transaction in Studio Billing and choose \"Need help with this charge?\" to submit a guided request (or email support@kisalora.studio). Approved refunds return only to the original payment method in 3–15 business days, and bank tracking references (ARN/STAN/RRN) appear on the transaction detail page once issued.",
       href: "/en/refund-policy",
       locale: "en",
       topic: "faq",
@@ -237,7 +243,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:refund:id",
       title: "Kebijakan Refund & Pembatalan",
       source: "Kebijakan Refund",
-      text: "Semua langganan berbayar dan paket top-up ditagih dalam USD melalui Dodo Payments (Merchant of Record). Perpanjangan otomatis dapat dibatalkan kapan saja di Tagihan Studio atau portal pelanggan Dodo. Langganan awal maupun paket top-up yang belum digunakan memenuhi syarat refund dalam 14 hari kalender—kirim email ke support@kisalora.studio dengan email akun dan ID faktur Dodo.",
+      text: "Semua langganan berbayar dan paket top-up ditagih dalam USD melalui Dodo Payments (Merchant of Record). Perpanjangan otomatis dapat dibatalkan kapan saja di Tagihan Studio atau portal pelanggan Dodo. Langganan awal maupun paket top-up yang belum digunakan memenuhi syarat refund dalam 14 hari kalender—buka transaksi yang sudah selesai di Tagihan Studio lalu pilih \"Butuh bantuan dengan transaksi ini?\" untuk mengajukan permintaan terpandu (atau email support@kisalora.studio). Refund yang disetujui hanya kembali ke metode pembayaran awal dalam 3–15 hari kerja, dan referensi pelacakan bank (ARN/STAN/RRN) tampil di detail transaksi setelah diterbitkan.",
       href: "/id/refund-policy",
       locale: "id",
       topic: "faq",
@@ -407,8 +413,6 @@ function staticFeatureChunks(): SupportChunk[] {
 }
 
 let cachedStaticChunks: SupportChunk[] | null = null;
-let cachedDynamicChunks: { at: number; chunks: SupportChunk[] } | null = null;
-const DYNAMIC_TTL_MS = 60_000;
 
 export async function loadStaticSupportChunks(): Promise<SupportChunk[]> {
   if (cachedStaticChunks) return cachedStaticChunks;
@@ -446,95 +450,113 @@ const KIND_LABELS_EN: Record<string, string> = {
 };
 
 async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
-  const now = Date.now();
-  if (cachedDynamicChunks && now - cachedDynamicChunks.at < DYNAMIC_TTL_MS) {
-    return cachedDynamicChunks.chunks;
-  }
-  const chunks: SupportChunk[] = [];
   try {
-    const [plans, models] = await Promise.all([
-      activePlanCatalog(),
-      listModels(getDatabase()),
-    ]);
-    for (const plan of plans) {
-      const planName = plan.code.charAt(0).toUpperCase() + plan.code.slice(1);
-      const priceEn = plan.priceCents === 0 ? "Free" : `$${(plan.priceCents / 100).toFixed(2)}/mo`;
-      const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
-      const modelCount = (plan.limits.allowedModelCodes ?? [])
-        .filter((code) => modelPermittedByContentPolicy(code, true))
-        .length;
+    return await cachedRead({
+      namespace: "support",
+      key: "dynamic-catalog",
+      tags: [CacheTag.plans, CacheTag.aiModels, CacheTag.aiProviders],
+      ttlSeconds: 600,
+      staleSeconds: 120,
+      l1TtlSeconds: 15,
+      loader: async () => {
+        const chunks: SupportChunk[] = [];
+        const db = getDatabase();
+        const [plans, models, providerAvailability] = await Promise.all([
+          activePlanCatalog(),
+          listModels(db),
+          getProviderAvailabilityMap(db),
+        ]);
+        const enabledCodes = new Set(models.map((m) => m.code));
+        for (const plan of plans) {
+          const effectiveLimits = applyProviderFallbacksToPlanLimits(plan.limits, providerAvailability);
+          const planName = plan.code.charAt(0).toUpperCase() + plan.code.slice(1);
+          const priceEn = plan.priceCents === 0 ? "Free" : `$${(plan.priceCents / 100).toFixed(2)}/mo`;
+          const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
+          const modelCount = (effectiveLimits.allowedModelCodes ?? [])
+            .filter((code) => enabledCodes.has(code) && modelPermittedByContentPolicy(code, true))
+            .length;
 
-      const renderDurationEn = plan.limits.maxRenderSeconds === null ? "unlimited duration" : `up to ${plan.limits.maxRenderSeconds}s`;
-      const renderDurationId = plan.limits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${plan.limits.maxRenderSeconds} dtk`;
-      const renderCountEn = plan.limits.renders === null ? "Unlimited MP4 exports" : `${plan.limits.renders} MP4 exports/month`;
-      const renderCountId = plan.limits.renders === null ? "Ekspor MP4 tanpa batas" : `${plan.limits.renders} ekspor MP4/bulan`;
-      const renderEn = plan.limits.renders !== 0
-        ? `${renderCountEn} (${renderDurationEn}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
-        : "no MP4 exports";
-      const renderId = plan.limits.renders !== 0
-        ? `${renderCountId} (${renderDurationId}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
-        : "tanpa ekspor MP4";
-      const captionEn = plan.limits.aiAutoCaption ? "AI Auto Caption included" : "AI Auto Caption requires a paid plan";
-      const captionId = plan.limits.aiAutoCaption ? "AI Auto Caption tersedia" : "AI Auto Caption khusus paket berbayar";
+          const renderDurationEn = effectiveLimits.maxRenderSeconds === null ? "unlimited duration" : `up to ${effectiveLimits.maxRenderSeconds}s`;
+          const renderDurationId = effectiveLimits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${effectiveLimits.maxRenderSeconds} dtk`;
+          const renderCountEn = effectiveLimits.renders === null ? "Unlimited MP4 exports" : `${effectiveLimits.renders} MP4 exports/month`;
+          const renderCountId = effectiveLimits.renders === null ? "Ekspor MP4 tanpa batas" : `${effectiveLimits.renders} ekspor MP4/bulan`;
+          const renderEn = effectiveLimits.renders !== 0
+            ? `${renderCountEn} (${renderDurationEn}, ${effectiveLimits.maxRenderHeight}p, ${effectiveLimits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
+            : "no MP4 exports";
+          const renderId = effectiveLimits.renders !== 0
+            ? `${renderCountId} (${renderDurationId}, ${effectiveLimits.maxRenderHeight}p, ${effectiveLimits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
+            : "tanpa ekspor MP4";
+          const captionEn = effectiveLimits.aiAutoCaption && enabledCodes.has("audio-scribe")
+            ? "AI Auto Caption included"
+            : "AI Auto Caption requires a paid plan";
+          const captionId = effectiveLimits.aiAutoCaption && enabledCodes.has("audio-scribe")
+            ? "AI Auto Caption tersedia"
+            : "AI Auto Caption khusus paket berbayar";
 
-      chunks.push({
-        id: `plan:${plan.code}:en`,
-        title: `${planName} Plan (${priceEn})`,
-        source: "Plans & Credits",
-        text: `${plan.limits.credits} AI credits, up to ${plan.limits.universes} projects, ${plan.limits.characters} characters per project, ${plan.limits.stories} stories, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
-        href: "/en/studio/billing",
-        locale: "en",
-        topic: "plans",
-        curated: true,
-      });
-      chunks.push({
-        id: `plan:${plan.code}:id`,
-        title: `Paket ${planName} (${priceId})`,
-        source: "Paket & Kredit",
-        text: `${plan.limits.credits} kredit AI, hingga ${plan.limits.universes} proyek, ${plan.limits.characters} karakter per proyek, ${plan.limits.stories} cerita, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
-        href: "/id/studio/billing",
-        locale: "id",
-        topic: "plans",
-        curated: true,
-      });
-    }
+          const storageLabel = effectiveLimits.storageBytes < 1e9
+            ? `${Math.round(effectiveLimits.storageBytes / 1e6)} MB`
+            : `${Number((effectiveLimits.storageBytes / 1e9).toFixed(1))} GB`;
 
-    const byKind = new Map<string, string[]>();
-    for (const m of models) {
-      if (m.capabilities?.hiddenFromGenericPicker || PUBLIC_CHAT_EXCLUDED_MODELS.has(m.code)) {
-        continue;
-      }
-      const list = byKind.get(m.kind) ?? [];
-      list.push(`${m.displayName} (${m.credits} cr)`);
-      byKind.set(m.kind, list);
-    }
-    for (const [kind, names] of byKind.entries()) {
-      chunks.push({
-        id: `models:${kind}:en`,
-        title: `AI ${KIND_LABELS_EN[kind] ?? kind.toUpperCase()} Models`,
-        source: "AI Model Catalog",
-        text: `Available models: ${names.join(", ")}.`,
-        href: "/en/studio",
-        locale: "en",
-        topic: "models",
-        curated: true,
-      });
-      chunks.push({
-        id: `models:${kind}:id`,
-        title: `Model AI ${KIND_LABELS_ID[kind] ?? kind.toUpperCase()}`,
-        source: "Katalog Model AI",
-        text: `Model yang tersedia: ${names.join(", ")}.`,
-        href: "/id/studio",
-        locale: "id",
-        topic: "models",
-        curated: true,
-      });
-    }
+          chunks.push({
+            id: `plan:${plan.code}:en`,
+            title: `${planName} Plan (${priceEn})`,
+            source: "Plans & Credits",
+            text: `${effectiveLimits.credits} AI credits, ${storageLabel} storage, up to ${effectiveLimits.universes} projects, ${effectiveLimits.characters} characters, ${effectiveLimits.locations} locations, and ${effectiveLimits.stories} stories per project, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
+            href: "/en/studio/billing",
+            locale: "en",
+            topic: "plans",
+            curated: true,
+          });
+          chunks.push({
+            id: `plan:${plan.code}:id`,
+            title: `Paket ${planName} (${priceId})`,
+            source: "Paket & Kredit",
+            text: `${effectiveLimits.credits} kredit AI, penyimpanan ${storageLabel}, hingga ${effectiveLimits.universes} proyek, ${effectiveLimits.characters} karakter, ${effectiveLimits.locations} lokasi, dan ${effectiveLimits.stories} cerita per proyek, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
+            href: "/id/studio/billing",
+            locale: "id",
+            topic: "plans",
+            curated: true,
+          });
+        }
+
+        const byKind = new Map<string, string[]>();
+        for (const m of models) {
+          if (m.capabilities?.hiddenFromGenericPicker || PUBLIC_CHAT_EXCLUDED_MODELS.has(m.code)) {
+            continue;
+          }
+          const list = byKind.get(m.kind) ?? [];
+          list.push(`${m.displayName} (${m.credits} cr)`);
+          byKind.set(m.kind, list);
+        }
+        for (const [kind, names] of byKind.entries()) {
+          chunks.push({
+            id: `models:${kind}:en`,
+            title: `AI ${KIND_LABELS_EN[kind] ?? kind.toUpperCase()} Models`,
+            source: "AI Model Catalog",
+            text: `Available models: ${names.join(", ")}.`,
+            href: "/en/studio",
+            locale: "en",
+            topic: "models",
+            curated: true,
+          });
+          chunks.push({
+            id: `models:${kind}:id`,
+            title: `Model AI ${KIND_LABELS_ID[kind] ?? kind.toUpperCase()}`,
+            source: "Katalog Model AI",
+            text: `Model yang tersedia: ${names.join(", ")}.`,
+            href: "/id/studio",
+            locale: "id",
+            topic: "models",
+            curated: true,
+          });
+        }
+        return chunks;
+      },
+    });
   } catch {
     // Graceful fallback when DB is unavailable in isolated unit tests
+    return [];
   }
-  cachedDynamicChunks = { at: now, chunks };
-  return chunks;
 }
 
 export async function getSupportKnowledgeBase(): Promise<SupportChunk[]> {

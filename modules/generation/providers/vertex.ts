@@ -23,6 +23,7 @@ import type {
   MediaProviderAdapter,
 } from "./types";
 import { executeWithVertexAuth, invalidateVertexTokenCache } from "./vertex-auth";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const vertexGenerateContentResponseSchema = z.object({
   candidates: z
@@ -184,13 +185,16 @@ export async function completeVertexLlm(
       for (const img of m.images ?? []) {
         parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
       }
+      for (const aud of m.audio ?? []) {
+        parts.push({ inlineData: { mimeType: aud.mimeType, data: aud.base64Data } });
+      }
       return {
         role: m.role === "assistant" ? "model" : "user",
         parts,
       };
     });
 
-  const { result } = await executeWithVertexAuth(db, async (ctx) => {
+  const exec = await executeWithVertexAuth(db, async (ctx) => {
     const location = resolveVertexLocationForModel(modelId, ctx.location);
     const baseUrl = buildVertexApiBaseUrl(location);
     const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
@@ -236,6 +240,8 @@ export async function completeVertexLlm(
 
     return {
       text,
+      location,
+      httpStatus: response.status,
       usage: {
         inputTokens: parsed.usageMetadata?.promptTokenCount,
         outputTokens: parsed.usageMetadata?.candidatesTokenCount,
@@ -244,12 +250,24 @@ export async function completeVertexLlm(
     };
   });
 
-  return {
-    text: result.text,
+  const response: LlmResponse = {
+    text: exec.result.text,
     provider: "vertex",
     model: modelId,
-    usage: result.usage,
+    usage: exec.result.usage,
   };
+  attachExecutionTelemetry(response, {
+    keyId: exec.keyId,
+    keyLabel: exec.keyLabel,
+    keyPrefix: exec.keyPrefix,
+    failoverAttempts: exec.failoverAttempts,
+    failoverErrors: exec.failoverErrors,
+    authSource: exec.authSource,
+    region: exec.result.location ?? exec.region,
+    httpStatus: exec.result.httpStatus,
+    providerModelId: modelId,
+  });
+  return response;
 }
 
 function normalizeImageSizeForVertex(raw?: string): "1K" | "2K" | "4K" {
@@ -289,7 +307,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
 
     // 1. Nano Banana Image Generation & Localized Mask Editing (sync inline base64)
     if (operation === "vertex_image") {
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
         const isSheet = Boolean(input.parameters.sheetLayout || input.parameters.locationMultiAngle);
         const maxRefs = capabilities.maxReferences ?? 14;
@@ -379,8 +397,19 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
-        bytesWritten: result.bytesWritten,
+        keyId: exec.keyId,
+        bytesWritten: exec.result.bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: resolveVertexLocationForModel(modelId, exec.region ?? "global"),
+          httpStatus: 200,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -390,19 +419,29 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
         capabilities,
         input.parameters.durationSeconds,
       );
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-        for (const ref of input.references.slice(0, capabilities.maxReferences ?? 3)) {
+        const roleLabels: string[] = [];
+        const omniRefs = input.references.slice(0, capabilities.maxReferences ?? 3);
+        for (const [idx, ref] of omniRefs.entries()) {
           const rawBuf = await readSafeFileBuffer(ref.path, 15_000_000, "vertex");
           const optimized = await optimizeReferenceImageForProvider(rawBuf, ref.mime);
           parts.push({ inlineData: { mimeType: optimized.mime, data: optimized.buffer.toString("base64") } });
+          if (ref.role || ref.label) {
+            roleLabels.push(`Image ${idx + 1} [${ref.role ?? "reference"}]: ${ref.label ?? "visual anchor"}`);
+          }
         }
         if (input.endReference) {
           const rawEnd = await readSafeFileBuffer(input.endReference.path, 15_000_000, "vertex");
           const optEnd = await optimizeReferenceImageForProvider(rawEnd, input.endReference.mime);
           parts.push({ inlineData: { mimeType: optEnd.mime, data: optEnd.buffer.toString("base64") } });
+          roleLabels.push(`Image ${omniRefs.length + 1} [end_frame]: target closing keyframe`);
         }
-        parts.push({ text: input.parameters.prompt ?? "" });
+        const rawPrompt = input.parameters.prompt ?? "";
+        const labeledPrompt = roleLabels.length > 0 && !rawPrompt.includes("Image 1")
+          ? `${roleLabels.join("; ")}.\n\n${rawPrompt}`
+          : rawPrompt;
+        parts.push({ text: labeledPrompt });
 
         const location = resolveVertexLocationForModel(modelId, ctx.location);
         const baseUrl = buildVertexApiBaseUrl(location);
@@ -455,8 +494,19 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "direct_file",
         endpoint,
-        keyId,
-        bytesWritten: result.bytesWritten,
+        keyId: exec.keyId,
+        bytesWritten: exec.result.bytesWritten,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: resolveVertexLocationForModel(modelId, exec.region ?? "global"),
+          httpStatus: 200,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -468,20 +518,28 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       );
       const resolution = normalizeVeoResolution(input.parameters.resolution ?? capabilities.resolution);
       const generateAudio = input.parameters.generateAudio === true;
+      const inputMode = input.parameters.videoInputMode;
+      const useReferenceIngredients =
+        inputMode === "reference_ingredients" || (inputMode !== "start_frame" && inputMode !== "start_end_frame" && input.references.length > 1);
 
-      const { result, keyId } = await executeWithVertexAuth(db, async (ctx) => {
+      // Hard API contract enforcement: Vertex Veo does NOT allow mixing referenceImages with image/lastFrame
+      if (useReferenceIngredients && input.endReference) {
+        throw new ProviderApiError({
+          provider: "vertex",
+          message: "Vertex Veo does not allow combining referenceImages (ingredients mode) with lastFrame (end reference).",
+          status: 422,
+          code: "INVALID_VIDEO_INPUT_MODE",
+          category: "BAD_REQUEST",
+          shouldFailover: false,
+        });
+      }
+
+      const exec = await executeWithVertexAuth(db, async (ctx) => {
         const instance: Record<string, unknown> = {
           prompt: input.parameters.prompt ?? "",
         };
 
-        if (input.references.length === 1) {
-          const rawBuf = await readSafeFileBuffer(input.references[0]!.path, 20_000_000, "vertex");
-          const opt = await optimizeReferenceImageForProvider(rawBuf, input.references[0]!.mime, { format: "jpeg" });
-          instance.image = {
-            bytesBase64Encoded: opt.buffer.toString("base64"),
-            mimeType: opt.mime,
-          };
-        } else if (input.references.length > 1) {
+        if (useReferenceIngredients && input.references.length > 0) {
           const refImages = [];
           for (const ref of input.references.slice(0, 3)) {
             const rawBuf = await readSafeFileBuffer(ref.path, 20_000_000, "vertex");
@@ -495,9 +553,16 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
             });
           }
           instance.referenceImages = refImages;
+        } else if (input.references.length >= 1) {
+          const rawBuf = await readSafeFileBuffer(input.references[0]!.path, 20_000_000, "vertex");
+          const opt = await optimizeReferenceImageForProvider(rawBuf, input.references[0]!.mime, { format: "jpeg" });
+          instance.image = {
+            bytesBase64Encoded: opt.buffer.toString("base64"),
+            mimeType: opt.mime,
+          };
         }
 
-        if (input.endReference) {
+        if (input.endReference && !useReferenceIngredients) {
           const rawEnd = await readSafeFileBuffer(input.endReference.path, 20_000_000, "vertex");
           const optEnd = await optimizeReferenceImageForProvider(rawEnd, input.endReference.mime, { format: "jpeg" });
           instance.lastFrame = {
@@ -551,9 +616,21 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation: "vertex_veo",
-        requestId: result,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: exec.authSource,
+          region: exec.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -650,14 +727,14 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
             shouldFailover: false,
           });
         },
-        { preferredKeyId: options.keyId ?? null },
+        { preferredKeyId: options.keyId ?? null, allowDisabled: true },
       );
 
       if (poll.done) {
         if (poll.kind === "direct_file") {
-          return { kind: "direct_file", bytesWritten: poll.bytesWritten };
+          return { kind: "direct_file", bytesWritten: poll.bytesWritten, pollCount: polls };
         }
-        return { kind: "url", url: poll.url, authBearerToken: poll.authBearerToken };
+        return { kind: "url", url: poll.url, authBearerToken: poll.authBearerToken, pollCount: polls };
       }
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));

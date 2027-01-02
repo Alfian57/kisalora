@@ -501,6 +501,23 @@ export function videoEffectFilters(effects: readonly VideoEffect[] | undefined, 
       case "cameraShake":
         // Handled cleanly in compileClipMotion()
         break;
+      case "deflicker": {
+        const size = Math.max(3, Math.min(15, Math.round(3 + fx.intensity * 8)));
+        chain.push(`deflicker=size=${size}:mode=am`);
+        break;
+      }
+      case "slowPanSmooth": {
+        const mode = fx.intensity >= 0.5 ? "mci:mc_mode=aobmc:vsbmc=1" : "blend";
+        chain.push(`minterpolate=fps=24:mi_mode=${mode}`);
+        break;
+      }
+      case "deband": {
+        const range = Math.max(8, Math.min(24, Math.round(8 + fx.intensity * 16)));
+        const thr = (0.01 + fx.intensity * 0.02).toFixed(3);
+        const dither = Math.max(3, Math.round(3 + fx.intensity * 6));
+        chain.push(`deband=range=${range}:1thr=${thr}:2thr=${thr}:3thr=${thr}:blur=1`, `noise=alls=${dither}:allf=t+u`);
+        break;
+      }
     }
   }
   return chain;

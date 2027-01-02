@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
+import { CropAndFacePatchDialog } from "./crop-and-face-patch-dialog";
 import { InpaintMaskDialog } from "./inpaint-mask-dialog";
 import css from "./assets.module.css";
 
@@ -24,6 +25,7 @@ export type PreviewAssetItem = {
 };
 
 export function AssetPreviewDialog({
+  universeId,
   items,
   activeId,
   currentInspectorId,
@@ -37,6 +39,7 @@ export function AssetPreviewDialog({
   onNavigate,
   onToggleSelect,
 }: {
+  universeId?: string;
   items: PreviewAssetItem[];
   activeId: string | null;
   currentInspectorId: string | null;
@@ -55,12 +58,14 @@ export function AssetPreviewDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoomed, setZoomed] = useState(false);
   const [inpaintOpen, setInpaintOpen] = useState(false);
+  const [pixelToolMode, setPixelToolMode] = useState<"" | "crop" | "facePatch">("");
   const [prevActiveId, setPrevActiveId] = useState(activeId);
 
   if (activeId !== prevActiveId) {
     setPrevActiveId(activeId);
     setZoomed(false);
     setInpaintOpen(false);
+    setPixelToolMode("");
   }
 
   const index = activeId ? items.findIndex((item) => item.id === activeId) : -1;
@@ -241,15 +246,35 @@ export function AssetPreviewDialog({
         </div>
 
         <div className={css.previewFootGroup}>
-          {canInpaint && item.assetType === "image" && item.approved && !item.archived && (
+          {item.assetType === "image" && !item.archived && (
             <button
               type="button"
               className={css.bulkBtn}
-              onClick={() => setInpaintOpen(true)}
+              onClick={() => setPixelToolMode("crop")}
             >
-              <Icon name="sparkles" size={14} />
-              <span>{isId ? "Mask Inpaint" : "Mask Inpaint"}</span>
+              <Icon name="sliders" size={14} />
+              <span>{isId ? "Telephoto Crop (0 cr)" : "Telephoto Crop (0 cr)"}</span>
             </button>
+          )}
+          {canInpaint && item.assetType === "image" && item.approved && !item.archived && (
+            <>
+              <button
+                type="button"
+                className={css.bulkBtn}
+                onClick={() => setPixelToolMode("facePatch")}
+              >
+                <Icon name="user" size={14} />
+                <span>{isId ? "Face-Detailer Patch" : "Face-Detailer Patch"}</span>
+              </button>
+              <button
+                type="button"
+                className={css.bulkBtn}
+                onClick={() => setInpaintOpen(true)}
+              >
+                <Icon name="sparkles" size={14} />
+                <span>{isId ? "Mask Inpaint" : "Mask Inpaint"}</span>
+              </button>
+            </>
           )}
           <a
             href={`${src}?download`}
@@ -261,9 +286,21 @@ export function AssetPreviewDialog({
           </a>
         </div>
       </footer>
+      {pixelToolMode && item.assetType === "image" && !item.archived && (
+        <CropAndFacePatchDialog
+          open={Boolean(pixelToolMode)}
+          mode={pixelToolMode}
+          assetId={item.id}
+          assetName={item.name}
+          provider={provider}
+          faceReferences={items.filter((i) => i.assetType === "image" && i.approved && !i.archived && i.id !== item.id).map((i) => ({ id: i.id, title: i.name }))}
+          onClose={() => setPixelToolMode("")}
+        />
+      )}
       {inpaintOpen && canInpaint && item.assetType === "image" && item.approved && !item.archived && (
         <InpaintMaskDialog
           open={inpaintOpen}
+          universeId={universeId}
           assetId={item.id}
           assetName={item.name}
           provider={provider}

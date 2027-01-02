@@ -21,6 +21,8 @@ import {
   user,
 } from "@/db/schema";
 import { deleteUserAccount, requestAccountDataExport } from "@/modules/account/privacy";
+import { createBetterAuthRedisStorage } from "@/lib/auth/better-auth-storage";
+import { resetRedisStateForTests, setRedisClientForTests, type RedisLike } from "@/lib/cache/redis";
 import { commitAssetBuffer } from "@/modules/asset/storage";
 import { getAssetStorage, templateAssetObjectKey, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { grantCredit } from "@/modules/credit/ledger";
@@ -239,5 +241,98 @@ describe("Self-Service Account Export & Account Deletion Integration", () => {
     expect(grants.length).toBeGreaterThanOrEqual(1);
     expect(ledger.length).toBeGreaterThanOrEqual(1);
     expect(audits.some((a) => a.action === "account.deleted")).toBe(true);
+  });
+
+  it("IT1-01: purges Better Auth Redis secondaryStorage sessions and writes revoked-sessions-before watermark on delete", async () => {
+    const store = new Map<string, string>();
+    const fakeRedis: RedisLike = {
+      status: "ready",
+      get: async (key) => store.get(key) ?? null,
+      mget: async (...keys) => keys.map((k) => store.get(k) ?? null),
+      set: async (key, value) => {
+        store.set(key, String(value));
+        return "OK";
+      },
+      del: async (...keys) => {
+        let deleted = 0;
+        for (const k of keys) {
+          if (store.delete(k)) deleted += 1;
+        }
+        return deleted;
+      },
+      incr: async (key) => {
+        const next = Number(store.get(key) ?? 0) + 1;
+        store.set(key, String(next));
+        return next;
+      },
+      hgetall: async () => ({}),
+      hmget: async (...fields) => fields.map(() => null),
+      hincrby: async () => 1,
+      hset: async () => 1,
+      eval: async () => null,
+      ping: async () => "PONG",
+      info: async () => "",
+      pipeline: () => {
+        const ops: Array<() => void> = [];
+        const p = {
+          incr: () => p,
+          hset: () => p,
+          set: () => p,
+          expire: () => p,
+          del: () => p,
+          exec: async () => {
+            for (const op of ops) op();
+            return [];
+          },
+        };
+        return p;
+      },
+      quit: async () => "OK",
+      disconnect: () => undefined,
+    };
+
+    const { account } = await fixture(setup.db);
+    const password = "RedisPurgePassword123!";
+    await setup.db.insert(accountTable).values({
+      accountId: account.id,
+      providerId: "credential",
+      userId: account.id,
+      password: await hashPassword(password),
+    });
+    const sessionToken = `tok-redis-${randomUUID()}`;
+    await setup.db.insert(sessionTable).values({
+      userId: account.id,
+      token: sessionToken,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+
+    setRedisClientForTests(fakeRedis);
+    try {
+      const storage = createBetterAuthRedisStorage();
+      await storage.set(
+        sessionToken,
+        JSON.stringify({
+          session: { expiresAt: new Date(Date.now() + 3_600_000).toISOString(), userId: account.id },
+          user: { id: account.id, email: account.email },
+        }),
+        3600,
+      );
+      await storage.set(
+        `active-sessions-${account.id}`,
+        JSON.stringify([{ token: sessionToken, expiresAt: Date.now() + 3_600_000 }]),
+        3600,
+      );
+
+      const beforeMs = Date.now();
+      await deleteUserAccount(account.id, { confirmationText: "DELETE MY ACCOUNT", password });
+
+      expect(await storage.get(sessionToken)).toBeNull();
+      expect(await storage.get(`active-sessions-${account.id}`)).toBeNull();
+      const watermark = await storage.get(`revoked-sessions-before-${account.id}`);
+      expect(watermark).not.toBeNull();
+      expect(Number(watermark)).toBeGreaterThanOrEqual(beforeMs);
+    } finally {
+      resetRedisStateForTests();
+    }
   });
 });

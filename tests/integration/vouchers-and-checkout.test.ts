@@ -358,4 +358,118 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
     expect(reenabled.priceCents).toBe(999);
     expect(reenabled.dodoProductIdTest).toBe("pdt_custom_small_test");
   });
+
+  it("IT1-12: lazily releases expired voucher reservations using injected now and allows free-plan voucher updates", async () => {
+    const [secondUser] = await setup.db
+      .insert(user)
+      .values({ name: "Voucher Buyer 2", email: "voucher-buyer-2@example.test", role: "user", emailVerified: true })
+      .returning({ id: user.id });
+    const t0 = new Date(Date.now() + 60 * 60_000);
+    const tExpire = new Date(t0.getTime() + 16 * 60_000);
+    const tRedeem = new Date(t0.getTime() + 20 * 60_000);
+
+    const single = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "CLOCKTEST1",
+        name: "Clock Test Single",
+        discountType: "percentage",
+        percentBps: 500,
+        maxTotalUses: 1,
+        appliesTo: "subscription",
+        active: true,
+      }),
+    );
+
+    const [expiredIntent] = await setup.db
+      .insert(checkoutIntents)
+      .values({
+        ownerUserId: userId,
+        paymentMode: "mock",
+        kind: "subscription",
+        code: "starter",
+        key: "clock-expired-intent",
+        priceCents: 1234,
+        credits: 800,
+        currency: "USD",
+        voucherId: single.id,
+        voucherCode: single.code,
+        originalPriceCents: 1299,
+        discountCents: 65,
+        status: "PENDING",
+        expiresAt: tExpire,
+      })
+      .returning({ id: checkoutIntents.id });
+
+    await setup.db.transaction((tx) =>
+      reserveVoucherForCheckout(tx, userId, {
+        voucherId: single.id,
+        checkoutIntentId: expiredIntent!.id,
+        paymentMode: "mock",
+        originalPriceCents: 1299,
+        discountCents: 65,
+        finalPriceCents: 1234,
+        now: t0,
+      }),
+    );
+
+    const [newIntent] = await setup.db
+      .insert(checkoutIntents)
+      .values({
+        ownerUserId: secondUser!.id,
+        paymentMode: "mock",
+        kind: "subscription",
+        code: "starter",
+        key: "clock-new-intent",
+        priceCents: 1234,
+        credits: 800,
+        currency: "USD",
+        voucherId: single.id,
+        voucherCode: single.code,
+        originalPriceCents: 1299,
+        discountCents: 65,
+        status: "PENDING",
+        expiresAt: new Date(tRedeem.getTime() + 15 * 60_000),
+      })
+      .returning({ id: checkoutIntents.id });
+
+    // Even though DB wall clock NOW() is BEFORE tExpire, injected now (tRedeem > tExpire) releases the old reservation.
+    await setup.db.transaction((tx) =>
+      reserveVoucherForCheckout(tx, secondUser!.id, {
+        voucherId: single.id,
+        checkoutIntentId: newIntent!.id,
+        paymentMode: "mock",
+        originalPriceCents: 1299,
+        discountCents: 65,
+        finalPriceCents: 1234,
+        now: tRedeem,
+      }),
+    );
+
+    const [oldRedemption] = await setup.db
+      .select()
+      .from(voucherRedemptions)
+      .where(eq(voucherRedemptions.checkoutIntentId, expiredIntent!.id));
+    expect(oldRedemption?.status).toBe("RELEASED");
+
+    // Free-plan voucher update must bypass unsafe-margin block when isFreePlanVoucher is true
+    const freeVoucher = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "FREEPLANIT12",
+        name: "Free Plan Launch",
+        discountType: "percentage",
+        percentBps: 10_000,
+        appliesTo: "subscription",
+        isFreePlanVoucher: true,
+        active: true,
+      }),
+    );
+    const updatedFree = await updateAdminVoucher(setup.db, adminId, freeVoucher.id, {
+      allowedPlanCodes: ["starter"],
+    });
+    expect(updatedFree.allowedPlanCodes).toEqual(["starter"]);
+  });
 });

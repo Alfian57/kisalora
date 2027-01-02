@@ -558,6 +558,7 @@ export function Editor(project: EditorProps) {
                           editable={effectiveCanEdit && project.owner}
                           images={approvedImages}
                           feature="editor"
+                          promptExpandAvailable={project.promptExpandAvailable ?? true}
                           applyLabel={ai("insertToTimeline")}
                           onAssetApproved={addGeneratedToTimeline}
                         />
@@ -576,6 +577,7 @@ export function Editor(project: EditorProps) {
                               clips={effectiveData.clips}
                               activeClip={active}
                               providerMode={project.aiProvider}
+                              audioIsolationAllowed={project.audioIsolationAllowed ?? true}
                               flush={timeline.flush}
                               onTimelineUpdated={(next) => {
                                 timeline.restore(next);

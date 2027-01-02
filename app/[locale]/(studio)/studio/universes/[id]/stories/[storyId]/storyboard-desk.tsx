@@ -52,6 +52,8 @@ export function StoryboardDesk({
   toolbarSlot,
   shotStageSlot,
   animaticCanGenerate = false,
+  dialogueBatchAllowed,
+  sketchToShotsAllowed = true,
   providerMode = "mock",
 }: {
   board: Board;
@@ -80,6 +82,8 @@ export function StoryboardDesk({
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
   animaticCanGenerate?: boolean;
+  dialogueBatchAllowed?: boolean;
+  sketchToShotsAllowed?: boolean;
   providerMode?: "mock" | "live";
 }) {
   const router = useRouter();
@@ -93,6 +97,7 @@ export function StoryboardDesk({
   const [previsOpen, setPrevisOpen] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [directorToolsOpen, setDirectorToolsOpen] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<StoryHistorySnapshot> | null>(null);
@@ -339,24 +344,39 @@ export function StoryboardDesk({
               <div className={css.stack}>
                 <ScriptSupervisorBoard storyId={story.id} />
                 <div className={css.row}>
-                  <button type="button" className={css.tab} onClick={() => setAuditOpen(true)}>
-                    <Icon name="check" size={14} />
-                    {isId ? "Audit Kontinuitas" : "Continuity Audit"}
+                  <button
+                    type="button"
+                    className={css.tab}
+                    aria-expanded={directorToolsOpen}
+                    onClick={() => setDirectorToolsOpen((prev) => !prev)}
+                  >
+                    <Icon name={directorToolsOpen ? "chevronUp" : "sliders"} size={14} />
+                    {isId ? "Alat Sutradara & Previs" : "Director & Previs Tools"}
                   </button>
-                  {editable && (
+                  {directorToolsOpen && (
                     <>
-                      <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
-                        <Icon name="mapPin" size={14} />
-                        {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
+                      <button type="button" className={css.tab} onClick={() => setAuditOpen(true)}>
+                        <Icon name="check" size={14} />
+                        {isId ? "Audit Kontinuitas" : "Continuity Audit"}
                       </button>
-                      <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
-                        <Icon name="film" size={14} />
-                        {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
-                      </button>
-                      <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
-                        <Icon name="sparkles" size={14} />
-                        {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
-                      </button>
+                      {editable && (
+                        <>
+                          <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
+                            <Icon name="mapPin" size={14} />
+                            {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
+                          </button>
+                          <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
+                            <Icon name="film" size={14} />
+                            {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
+                          </button>
+                          {sketchToShotsAllowed && (
+                            <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
+                              <Icon name="sparkles" size={14} />
+                              {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
+                            </button>
+                          )}
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -392,6 +412,7 @@ export function StoryboardDesk({
                     scene={scene}
                     editable={editable}
                     canGenerate={animaticCanGenerate}
+                    dialogueBatchAllowed={dialogueBatchAllowed ?? animaticCanGenerate}
                     provider={providerMode}
                     sequencerHref={sceneContext?.sequencerHref}
                     selectedShotId={shot?.id}
@@ -523,12 +544,14 @@ export function StoryboardDesk({
       <SpatialMapDrawer
         open={spatialMapOpen}
         universeId={story.universeId}
+        shotId={shot?.id}
         onClose={() => setSpatialMapOpen(false)}
       />
 
       <GrayboxPrevisStudio
         open={previsOpen}
         universeId={story.universeId}
+        shotId={shot?.id}
         onClose={() => setPrevisOpen(false)}
       />
 

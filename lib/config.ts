@@ -23,7 +23,7 @@ export type RedisCacheConfig = {
   commandTimeoutMs: number;
 };
 
-export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
+export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba" | "nexabot";
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -246,12 +246,19 @@ export function getProviderMediaHostSuffixes(provider: LiveAiProvider): string[]
   if (provider === "vertex") {
     return ["storage.googleapis.com", "aiplatform.googleapis.com"];
   }
+  if (provider === "nexabot") {
+    return ["nexabot.id", "supabase.co"];
+  }
   return ["oss-accelerate.aliyuncs.com", "aliyuncs.com"];
 }
 
 export function getLogLevel() {
   const fallback = deploymentName() === "test" ? "warn" : "info";
   return logLevelSchema.parse(readEnv("LOG_LEVEL")?.toLowerCase() ?? fallback);
+}
+
+export function getAiProviderLogRetentionDays(): number {
+  return parseBoundedInt(readEnv("AI_PROVIDER_LOG_RETENTION_DAYS"), 90, 1, 3650);
 }
 
 export function getReferralHoldDays() {

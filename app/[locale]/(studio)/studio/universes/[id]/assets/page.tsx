@@ -7,6 +7,8 @@ import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { assetQuery } from "@/modules/asset/library";
 import { assetDetails, browseAssets, getAssetProvenance, mediaIndex } from "@/modules/asset/service";
 import { getDatabase } from "@/db/client";
+import { computeAiCapabilityFlags } from "@/modules/generation/provider-availability";
+import { listModels } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { productionUsage } from "@/modules/story/usage";
 import { universeId } from "@/modules/universe/schemas";
@@ -38,11 +40,13 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const parsed = assetQuery.safeParse(query);
   const filter = parsed.success ? parsed.data : assetQuery.parse({});
   const selectedId = universeId.safeParse(query.asset);
-  const [assets, plan, library, selected, usage] = await Promise.all([
+  const [assets, plan, library, selected, usage, activeModels] = await Promise.all([
     mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     browseAssets(ownerId, id, filter), selectedId.success ? assetDetails(ownerId, id, selectedId.data) : undefined,
     productionUsage(ownerId, id),
+    listModels(getDatabase()),
   ]);
+  const aiCapabilities = computeAiCapabilityFlags(activeModels);
   const current = selected ?? library.items[0];
   const provenance = current ? await getAssetProvenance(ownerId, id, current.id).catch(() => null) : null;
   const active = assets.filter((row) => !row.archivedAt);
@@ -103,7 +107,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
     mock: copy.generation.mock,
     elevenlabs: "ElevenLabs",
     vertex: "Vertex AI",
-    alibaba: "Alibaba Model Studio",
+    alibaba: a.sourceAlibaba,
+    nexabot: a.sourceNexabot,
     render: "MP4",
   };
   const activeFilters: ActiveAssetFilter[] = [
@@ -290,6 +295,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         copy={a}
         editable={editable}
         isOwner={owner}
+        canInpaint={owner && generationAvailable() && aiCapabilities.maskInpaint}
         provider={aiProvider}
       />
     </section>

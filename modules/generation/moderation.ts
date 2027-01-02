@@ -98,13 +98,13 @@ async function encodeImage(input: string | Buffer): Promise<string> {
 export type ModerationMedia = { path: string; mime: string };
 
 async function videoFrames(path: string): Promise<Buffer[]> {
-  const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 15_000 });
+  const { stdout } = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 15_000 });
   const duration = Number(stdout.trim());
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("Invalid moderation video.");
   const offsets = [...new Set([0, duration * 0.33, duration * 0.66, duration * 0.9].map((value) => Number(value.toFixed(3))))];
   const frames: Buffer[] = [];
   for (const at of offsets) {
-    const result = await run("ffmpeg", ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], { encoding: "buffer", maxBuffer: 5 * 1024 * 1024, timeout: 20_000 });
+    const result = await run("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(at), "-i", path, "-frames:v", "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], { encoding: "buffer", maxBuffer: 5 * 1024 * 1024, timeout: 20_000 });
     if (!result.stdout.length) throw new Error("Invalid moderation frame.");
     frames.push(result.stdout);
   }

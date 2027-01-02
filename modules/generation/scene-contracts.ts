@@ -115,6 +115,57 @@ export const sceneGenerateCommitInput = z.strictObject({
 
 export type SceneGenerateCommitInput = z.infer<typeof sceneGenerateCommitInput>;
 
+export const sceneCutGrammars = [
+  "continuous",
+  "j-cut",
+  "l-cut",
+  "match-cut",
+  "dissolve",
+  "fade-black",
+  "time-skip",
+] as const;
+
+export const authoredShotSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  action: z.string().trim().min(1).max(2000),
+  camera: z.string().trim().max(160).default(""),
+  cameraAngle: z.enum(cameraAnglePresets).optional(),
+  cameraMovement: z.enum(cameraMovementPresets).optional(),
+  cameraLens: z.enum(cameraLensPresets).optional(),
+  screenDirection: z.enum(screenDirections).optional(),
+  durationMs: z.number().int().min(1000).max(30_000),
+  characterVersionId: z.uuid().nullable().default(null),
+  castVersionIds: z.array(z.uuid()).max(6).optional(),
+  visualPrompt: z.string().trim().max(2000).default(""),
+  dialogue: z.array(generatedDialogueLineSchema).max(6).default([]),
+}).refine(
+  (shot) => shot.dialogue.every((line) => line.startMs < shot.durationMs && line.endMs <= shot.durationMs),
+  { path: ["dialogue"], message: "Dialogue lines must fit within the shot duration." },
+);
+
+export const authoredSceneBlueprintSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  summary: z.string().trim().max(1000).default(""),
+  locationVersionId: z.uuid().nullable().default(null),
+  cameraAngleMode: z.enum(cameraAngleModes).default("auto"),
+  cameraAngle: z.enum(cameraAnglePresets).nullable().default(null),
+  before: sceneStateSchema.default({}),
+  after: sceneStateSchema.default({}),
+  transition: z.string().trim().max(500).default(""),
+  cutGrammar: z.enum(sceneCutGrammars).default("continuous"),
+  shots: z.array(authoredShotSchema).min(1).max(15),
+});
+
+export type AuthoredSceneBlueprint = z.infer<typeof authoredSceneBlueprintSchema>;
+export type AuthoredShot = z.infer<typeof authoredShotSchema>;
+
+export const authoredSceneCommitInput = z.strictObject({
+  blueprint: authoredSceneBlueprintSchema,
+  expectedStoryRevision: z.number().int().positive().optional(),
+});
+
+export type AuthoredSceneCommitInput = z.infer<typeof authoredSceneCommitInput>;
+
 export const sceneResultSchema = z.object({
   kind: z.literal("scene"), storyId: z.uuid(), storyStamp: z.string(),
   provider: z.enum(["mock", "llm"]), modelCode: z.string(), modelDisplayName: z.string(),

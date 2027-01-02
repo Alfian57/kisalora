@@ -20,9 +20,12 @@ import { adminTicketFilterSchema } from "@/modules/support/ticket-contracts";
 import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@/modules/support/tickets";
 import { listAdminVouchers, listVoucherRedemptionLogsPage } from "@/modules/billing/vouchers";
 import { listTopUpPacks } from "@/modules/billing/topups";
+import { adminRefundListQuery } from "@/modules/billing/refund-contracts";
+import { getRefundInsightsReport, listAdminRefundRequests } from "@/modules/billing/refund-requests";
 import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { getAdminAnalytics, type AnalyticsRange } from "@/modules/admin/analytics";
 import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
+import { aiProviderLogFilterSchema, listAiProviderLogsPage } from "@/modules/admin/ai-provider-logs";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listPendingTemplateLibraryModerationPage } from "@/modules/template-library/service";
@@ -34,6 +37,8 @@ import { AdminAccountDetail } from "../account-detail";
 import { AccountAppealsPanel, RegistrationPolicyPanel } from "../account-moderation-panels";
 import { AuditLogsConsole } from "../audit-logs-console";
 import { BillingReviews } from "../billing-reviews";
+import { AdminRefundRequestsPanel } from "../refund-requests-panel";
+import { AdminRefundInsightsPanel } from "../refund-insights-panel";
 import { PlanCatalogControls } from "../catalog-controls";
 import { ModelSettings } from "../model-settings";
 import { AdminHeading } from "../admin-ui";
@@ -62,7 +67,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ section }, locale, { admin, portfolio, templateLibrary }] = await Promise.all([params, getLocale(), getMessages()]);
+  const [{ section }, locale, { admin, billing, portfolio, templateLibrary }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
   if (account.mustChangePassword) redirect(`/${locale}/admin`);
 
@@ -145,10 +150,30 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "ai-providers": {
-      const initialOverview = await getAdminAiProvidersOverview(getDatabase());
+      const search = await searchParams;
+      const db = getDatabase();
+      const isLogsTab = singleParam(search.tab) === "logs";
+      const parsedLogFilters = aiProviderLogFilterSchema.safeParse({
+        provider: isLogsTab ? singleParam(search.provider) || undefined : undefined,
+        providerMode: isLogsTab ? singleParam(search.mode) || undefined : undefined,
+        category: isLogsTab ? singleParam(search.category) || undefined : undefined,
+        status: isLogsTab ? singleParam(search.status) || undefined : undefined,
+        range: isLogsTab ? singleParam(search.range) || "7d" : "7d",
+        q: isLogsTab ? singleParam(search.q) || undefined : undefined,
+        page: isLogsTab ? parsePageParam(search.page, 1) : 1,
+        limit: 25,
+      });
+      const logFilters = parsedLogFilters.success
+        ? parsedLogFilters.data
+        : aiProviderLogFilterSchema.parse({ page: 1, limit: 25 });
+      const [initialOverview, initialLogsPage] = await Promise.all([
+        getAdminAiProvidersOverview(db),
+        listAiProviderLogsPage(db, logFilters),
+      ]);
       return (
         <AiProvidersConsole
           initialOverview={initialOverview}
+          initialLogsPage={initialLogsPage}
           locale={locale}
           title={admin.aiProvidersTitle}
           description={admin.aiProvidersDescription}
@@ -317,23 +342,107 @@ export default async function AdminSectionPage({ params, searchParams }: {
     }
     case "billing-reviews": {
       const search = await searchParams;
+      const tabRaw = singleParam(search.tab);
+      const activeTab = tabRaw === "refunds" || tabRaw === "insights" ? tabRaw : "reviews";
       const page = parsePageParam(search.page, 1);
       const paymentMode = getPaymentProviderMode();
       const canReconcile = paymentAvailable() && (paymentMode === "test" || paymentMode === "live");
+      const baseHref = `/${locale}/admin/billing-reviews`;
+      const pendingRefundsMeta = await listAdminRefundRequests(getDatabase(), adminRefundListQuery.parse({
+        status: "PENDING_REVIEW",
+        page: 1,
+        limit: 1,
+      }));
+
+      const navTabs = (
+        <nav className={styles.reviewTabs} aria-label={admin.billingTitle}>
+          <Link prefetch={false} href={baseHref} aria-current={activeTab === "reviews" ? "page" : undefined}>
+            {admin.refunds.reviewsTab}
+          </Link>
+          <Link prefetch={false} href={`${baseHref}?tab=refunds`} aria-current={activeTab === "refunds" ? "page" : undefined}>
+            {admin.refunds.queueTab} ({pendingRefundsMeta.pendingCount})
+          </Link>
+          <Link prefetch={false} href={`${baseHref}?tab=insights`} aria-current={activeTab === "insights" ? "page" : undefined}>
+            {admin.refunds.insightsTab}
+          </Link>
+        </nav>
+      );
+
+      if (activeTab === "refunds") {
+        const parsedQuery = adminRefundListQuery.parse({
+          status: singleParam(search.status) ?? "PENDING_REVIEW",
+          reason: singleParam(search.reason) ?? "all",
+          eligibility: singleParam(search.eligibility) ?? "all",
+          q: singleParam(search.q) ?? undefined,
+          page,
+          limit: 20,
+        });
+        const refundsPage = await listAdminRefundRequests(getDatabase(), parsedQuery);
+        return (
+          <div className={styles.pageStack}>
+            <AdminHeading title={admin.billingTitle} description={admin.refunds.queueDescription} />
+            {navTabs}
+            <AdminRefundRequestsPanel
+              copy={admin.refunds}
+              filters={{
+                status: parsedQuery.status,
+                reason: parsedQuery.reason,
+                eligibility: parsedQuery.eligibility,
+                q: parsedQuery.q ?? "",
+              }}
+              items={refundsPage.items}
+              locale={locale === "id" ? "id" : "en"}
+              pagination={{
+                page: refundsPage.page,
+                totalPages: refundsPage.totalPages,
+                total: refundsPage.total,
+                limit: refundsPage.limit,
+              }}
+              reasonsCopy={billing.refundReasons}
+              statusCopy={billing.refundStatus}
+            />
+          </div>
+        );
+      }
+
+      if (activeTab === "insights") {
+        const rawRange = singleParam(search.range);
+        const requestedRange = rawRange && VALID_ANALYTICS_RANGES.has(rawRange as AnalyticsRange)
+          ? (rawRange as AnalyticsRange)
+          : "30d";
+        const report = await getRefundInsightsReport(getDatabase(), requestedRange);
+        return (
+          <div className={styles.pageStack}>
+            <AdminHeading title={admin.billingTitle} description={admin.refunds.insightsDescription} />
+            {navTabs}
+            <AdminRefundInsightsPanel
+              copy={admin.refunds}
+              locale={locale === "id" ? "id" : "en"}
+              reasonsCopy={billing.refundReasons}
+              report={report}
+              statusCopy={billing.refundStatus}
+            />
+          </div>
+        );
+      }
+
       const reviewsPage = await listOpenBillingReviewsPage(account.role, { page, limit: 20 });
       return (
-        <BillingReviews
-          canReconcile={canReconcile}
-          copy={admin}
-          locale={locale}
-          reviews={reviewsPage.items}
-          pagination={{
-            page: reviewsPage.page,
-            totalPages: reviewsPage.totalPages,
-            total: reviewsPage.total,
-            limit: reviewsPage.limit,
-          }}
-        />
+        <div className={styles.pageStack}>
+          {navTabs}
+          <BillingReviews
+            canReconcile={canReconcile}
+            copy={admin}
+            locale={locale}
+            reviews={reviewsPage.items}
+            pagination={{
+              page: reviewsPage.page,
+              totalPages: reviewsPage.totalPages,
+              total: reviewsPage.total,
+              limit: reviewsPage.limit,
+            }}
+          />
+        </div>
       );
     }
     case "referrals": {

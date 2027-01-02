@@ -885,5 +885,50 @@ describe("auth, rate limit, maintenance, support chat/tickets, history restore, 
         .where(eq(auditLogs.entityId, ticket.id));
       expect(logs.some((l) => l.action === "support_ticket.internal_note")).toBe(true);
     });
+
+    it("IT3-09: serializes concurrent replies at the 200-message cap and against admin close using FOR UPDATE", async () => {
+      const creator = await createUser("Race Ticket User");
+      const [admin] = await setup.db
+        .insert(user)
+        .values({ name: "Race Admin", email: `race-admin-${crypto.randomUUID()}@example.test`, emailVerified: true, role: "admin" })
+        .returning({ id: user.id });
+      const { createUserTicket, replyToUserTicket, updateAdminTicket } = await import("@/modules/support/tickets");
+
+      const capped = await createUserTicket(creator.id, {
+        subject: "Message cap concurrency",
+        category: "technical",
+        priority: "normal",
+        body: "Initial message before cap test.",
+      });
+      await setup.db.update(supportTickets).set({ messageCount: 199 }).where(eq(supportTickets.id, capped.id));
+
+      const results = await Promise.allSettled([
+        replyToUserTicket(creator.id, capped.id, { body: "Concurrent reply A" }),
+        replyToUserTicket(creator.id, capped.id, { body: "Concurrent reply B" }),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(results.filter((r) => r.status === "rejected")).toMatchObject([
+        { reason: { status: 429, code: "TICKET_MESSAGE_LIMIT" } },
+      ]);
+      const [afterCap] = await setup.db.select({ messageCount: supportTickets.messageCount })
+        .from(supportTickets).where(eq(supportTickets.id, capped.id));
+      expect(afterCap?.messageCount).toBe(200);
+
+      // Concurrent user reply vs admin close must either close cleanly or reject the reply as closed without reopening
+      const closeRace = await createUserTicket(creator.id, {
+        subject: "Close vs reply race",
+        category: "general",
+        priority: "normal",
+        body: "Testing close serialization.",
+      });
+      const closeResults = await Promise.allSettled([
+        updateAdminTicket(admin!.id, closeRace.id, { status: "closed" }),
+        replyToUserTicket(creator.id, closeRace.id, { body: "Reply racing with close" }),
+      ]);
+      expect(closeResults[0]?.status).toBe("fulfilled");
+      const [afterClose] = await setup.db.select({ status: supportTickets.status })
+        .from(supportTickets).where(eq(supportTickets.id, closeRace.id));
+      expect(afterClose?.status).toBe("closed");
+    });
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useState, type FormEvent } from "react";
@@ -18,7 +19,14 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { formatAppDate } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
-import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
+import {
+  activeAiProviders,
+  getProviderDisplayName,
+  modelKinds,
+  MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
+  type ActiveAiProvider,
+  type ModelKind,
+} from "@/modules/generation/model-registry";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import type { AdminModelVersion, AdminSupportChatSummary } from "./admin-types";
@@ -43,10 +51,7 @@ const shortKindLabels: Record<ModelKind, { en: string; id: string }> = {
 };
 
 function providerLabel(provider: string | undefined) {
-  if (provider === "vertex") return "Vertex AI";
-  if (provider === "alibaba") return "Alibaba";
-  if (provider === "elevenlabs") return "ElevenLabs";
-  return provider ?? "AI";
+  return getProviderDisplayName(provider, { short: true });
 }
 
 function modelDurationLabel(model: AdminModelVersion) {
@@ -79,16 +84,25 @@ export function ModelSettings({
   const { query, onSearch } = useLocalBrowseSearch("q");
   const rawKind = params.get("kind");
   const kindFilter: KindFilter = modelKinds.includes(rawKind as ModelKind) ? (rawKind as ModelKind) : "all";
+  const rawProvider = params.get("provider");
+  const providerFilter: "all" | ActiveAiProvider =
+    (activeAiProviders as readonly string[]).includes(rawProvider ?? "")
+      ? (rawProvider as ActiveAiProvider)
+      : "all";
   const [syncing, setSyncing] = useState(false);
   const [editing, setEditing] = useState<AdminModelVersion | null>(null);
   const [togglingCode, setTogglingCode] = useState<string | null>(null);
 
   const active = models.filter((model) => model.active);
+  const disabledProviderKeys = [...new Set(
+    active.filter((m) => m.providerEnabled === false && m.provider).map((m) => m.provider!),
+  )];
   const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
   const needle = query.toLowerCase();
   const filtered = active.filter((model) => {
     const kind = (model.kind ?? "image") as ModelKind;
     if (kindFilter !== "all" && kind !== kindFilter) return false;
+    if (providerFilter !== "all" && model.provider !== providerFilter) return false;
     if (!needle) return true;
     return `${model.displayName ?? ""} ${model.code} ${model.provider ?? ""} ${model.tier ?? ""}`
       .toLowerCase()
@@ -167,6 +181,17 @@ export function ModelSettings({
         )}
       />
 
+      {disabledProviderKeys.length > 0 && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {isId
+            ? `Provider AI sedang nonaktif: ${disabledProviderKeys.map(providerLabel).join(", ")}. Model dari provider tersebut otomatis disembunyikan dari pengguna meski saklar modelnya tetap tersimpan. `
+            : `Disabled AI providers: ${disabledProviderKeys.map(providerLabel).join(", ")}. Models from these providers are hidden from users while preserving their individual toggles. `}
+          <Link href={`/${locale}/admin/ai-providers`} style={{ textDecoration: "underline" }}>
+            {isId ? "Kelola Provider AI" : "Manage AI Providers"}
+          </Link>
+        </p>
+      )}
+
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
 
       <div className={`${workspace.panel} ${styles.filterBar}`}>
@@ -197,6 +222,17 @@ export function ModelSettings({
             );
           })}
         </div>
+
+        <select
+          aria-label={isId ? "Filter provider AI" : "Filter AI provider"}
+          value={providerFilter}
+          onChange={(e) => pushLocal({ provider: e.target.value === "all" ? null : e.target.value }, true)}
+        >
+          <option value="all">{isId ? "Semua Provider" : "All Providers"}</option>
+          {activeAiProviders.map((providerKey) => (
+            <option key={providerKey} value={providerKey}>{providerLabel(providerKey)}</option>
+          ))}
+        </select>
 
         <div className={styles.searchField}>
           <Icon name="search" size={15} className={styles.searchFieldIcon} />
@@ -298,9 +334,15 @@ export function ModelSettings({
                                 />
                                 <span className={styles.matrixSwitchTrack} aria-hidden="true" />
                               </label>
-                              <AdminStatus tone={model.enabled ? "success" : "neutral"}>
-                                {model.enabled ? copy.modelOn : copy.modelOff}
-                              </AdminStatus>
+                              {model.providerEnabled === false ? (
+                                <AdminStatus tone="warning">
+                                  {isId ? "Provider Nonaktif" : "Provider Off"}
+                                </AdminStatus>
+                              ) : (
+                                <AdminStatus tone={model.enabled ? "success" : "neutral"}>
+                                  {model.enabled ? copy.modelOn : copy.modelOff}
+                                </AdminStatus>
+                              )}
                             </div>
                           </td>
                           <td className={styles.tableActionsCell}>

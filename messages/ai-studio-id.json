@@ -83,6 +83,7 @@
   "contentPolicyViolation": "Permintaan ini tidak lolos pemeriksaan keamanan dan kebijakan konten. Periksa kembali prompt, referensi, atau ketersediaan model.",
   "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
   "unsupportedVoice": "Pilih suara terkurasi atau profil suara karakter sintetis yang telah disetujui di proyek ini.",
+  "providerDisabled": "Provider atau model AI ini sedang tidak tersedia sementara. Silakan pilih model lain yang aktif.",
   "approveFailed": "Aset gagal disetujui.",
   "cancelFailed": "Permintaan pembatalan gagal.",
   "cancelRequested": "Pembatalan diminta",

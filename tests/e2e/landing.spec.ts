@@ -12,6 +12,8 @@ test.describe("Landing page dynamic pricing and hero video loading", () => {
     for (const planCode of ["Explorer", "Starter", "Creator", "Studio"]) {
       await expect(page.locator("#pricing").getByText(new RegExp(planCode, "i")).first()).toBeVisible();
     }
+    await expect(page.locator("#pricing").getByText(/500\s*MB/i).first()).toBeVisible();
+    await expect(page.locator("#pricing").getByText(/2\s*GB/i).first()).toBeVisible();
     const mcpLink = page.locator("header a[href$='#mcp']").first();
     await expect(mcpLink).toBeAttached();
     const mcpSection = page.locator("#mcp");

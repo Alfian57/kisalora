@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, ilike, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   characters,
@@ -157,6 +157,7 @@ export async function searchUniverseEntities(
         eq(storedImages.universeId, universeId),
         isNotNull(storedImages.readyAt),
         isNull(storedImages.archivedAt),
+        sql`NOT (coalesce(${storedImages.tags}, '[]'::jsonb) @> '["inpaint-mask"]'::jsonb)`,
         pattern
           ? or(ilike(storedImages.title, pattern), ilike(storedImages.originalName, pattern))
           : undefined,

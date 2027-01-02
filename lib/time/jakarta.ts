@@ -140,7 +140,19 @@ export function parseJakartaDateTime(input: string): Date | null {
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
     return null;
   }
-  return makeJakartaDate(year, month, day, hour, minute, second);
+  const date = makeJakartaDate(year, month, day, hour, minute, second);
+  const check = jakartaParts(date);
+  if (
+    check.year !== year
+    || check.month !== month
+    || check.day !== day
+    || check.hour !== hour
+    || check.minute !== minute
+    || check.second !== second
+  ) {
+    return null;
+  }
+  return date;
 }
 
 export function toJakartaDateTimeLocalValue(value: Date | string | number | null | undefined): string {

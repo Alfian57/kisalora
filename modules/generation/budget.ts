@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import type { Database, Transaction } from "@/db/connect";
-import { aiProviderSpendLedger } from "@/db/schema";
+import { aiProviderSpendLedger, generationJobs, generationQuotes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import {
@@ -43,6 +43,13 @@ export function configuredModelCost(
   return typeof registryCost === "number" && registryCost > 0 ? registryCost : null;
 }
 
+const PROVIDER_ENV_PREFIX: Readonly<Record<ActiveAiProvider, string>> = {
+  elevenlabs: "ELEVENLABS",
+  vertex: "VERTEX",
+  alibaba: "ALIBABA",
+  nexabot: "NEXABOT",
+};
+
 export function resolveProviderMaxJobMicroUsd(
   provider: ActiveAiProvider,
   dbOverrideMicroUsd?: number | null,
@@ -50,7 +57,7 @@ export function resolveProviderMaxJobMicroUsd(
   if (typeof dbOverrideMicroUsd === "number" && Number.isSafeInteger(dbOverrideMicroUsd) && dbOverrideMicroUsd > 0) {
     return dbOverrideMicroUsd;
   }
-  const prefix = provider === "elevenlabs" ? "ELEVENLABS" : provider === "vertex" ? "VERTEX" : "ALIBABA";
+  const prefix = PROVIDER_ENV_PREFIX[provider];
   return parseBudgetInt(process.env[`${prefix}_MAX_JOB_MICRO_USD`])
     ?? parseBudgetInt(process.env.AI_MAX_JOB_MICRO_USD)
     ?? (provider !== "elevenlabs" ? parseBudgetInt(process.env.AI_LLM_MAX_JOB_MICRO_USD) : null);
@@ -99,6 +106,51 @@ export function llmBudgetQuote(
     throw new ApiError(503, "PROVIDER_BUDGET_UNAVAILABLE", "errors.unavailable");
   }
   return cost;
+}
+
+export const DIRECT_LLM_SPEND_FEATURES = [
+  "expand_prompt",
+  "sketch_to_shots",
+  "visual_consistency",
+  "keyframe_qa",
+  "audio_audit",
+] as const;
+
+/**
+ * Counts monthly LLM usage consistently across submitted non-failed/non-cancelled LLM jobs
+ * and reserved/committed direct LLM spend ledger entries (never counting unsubmitted quotes).
+ */
+export async function countMonthlyLlmUsage(
+  tx: Database | Transaction,
+  ownerUserId: string,
+  periodStart: Date,
+): Promise<number> {
+  const [[{ jobCalls }], [{ directCalls }]] = await Promise.all([
+    tx
+      .select({ jobCalls: count() })
+      .from(generationJobs)
+      .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+      .where(
+        and(
+          eq(generationJobs.ownerUserId, ownerUserId),
+          eq(generationQuotes.kind, "llm"),
+          notInArray(generationJobs.status, ["FAILED", "CANCELLED"]),
+          gte(generationJobs.createdAt, periodStart),
+        ),
+      ),
+    tx
+      .select({ directCalls: count() })
+      .from(aiProviderSpendLedger)
+      .where(
+        and(
+          eq(aiProviderSpendLedger.ownerUserId, ownerUserId),
+          inArray(aiProviderSpendLedger.feature, [...DIRECT_LLM_SPEND_FEATURES]),
+          inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+          gte(aiProviderSpendLedger.createdAt, periodStart),
+        ),
+      ),
+  ]);
+  return Number(jobCalls) + Number(directCalls);
 }
 
 /**
@@ -309,6 +361,7 @@ export function calculateLlmActualMicroUsd(
   modelCode: string,
   usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number },
 ): number | undefined {
+  if (modelCode === "llm-nexabot-chat") return 2_000;
   if (!usage || (usage.inputTokens === undefined && usage.outputTokens === undefined)) return undefined;
   // Rates per 1M tokens in micro-USD (1 USD = 1_000_000 micro-USD):
   // costMicroUsd = (tokens * usdPerMillion)

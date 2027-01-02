@@ -25,7 +25,13 @@ import {
   findExistingIdempotentJob,
 } from "./character-slot";
 import { buildAndPersistReferenceCollage } from "./collage-builder";
+import { cleanupDerivedImageAsset } from "./pixel-tools";
 import { getModelRegistryEntry, planVideoBeatSegments } from "./model-registry";
+import {
+  DEFAULT_MASK_INPAINT_PRIORITY,
+  DEFAULT_VIDEO_DRAFT_PRIORITY,
+  resolveAvailableModel,
+} from "./provider-availability";
 import { createQuote, submitJob } from "./service";
 
 /**
@@ -77,7 +83,21 @@ export async function queueShotMultiTakeOrChunk(
     .limit(1);
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const modelCode = input.modelCode || "video-preview-4s";
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  let modelCode = input.modelCode?.trim() || "";
+  if (!modelCode) {
+    const resolved = await resolveAvailableModel(db, {
+      kind: "video",
+      preferredCodes: DEFAULT_VIDEO_DRAFT_PRIORITY,
+      allowedModelCodes: effective.limits.allowedModelCodes,
+      excludeHidden: true,
+      predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
+    });
+    if (!resolved) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    modelCode = resolved.code;
+  }
   const reg = getModelRegistryEntry(modelCode);
   if (!reg || reg.kind !== "video") {
     throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
@@ -109,6 +129,23 @@ export async function queueShotMultiTakeOrChunk(
     effectiveRefs = effectiveRefs.filter((id) => validSet.has(id));
   }
 
+  const autoChunkFullKey = input.mode === "auto_chunk"
+    ? buildScopedIdempotencyKey("autochunk", [shotId, modelCode, 0, idempotencyKey])
+    : null;
+  if (autoChunkFullKey) {
+    const existing = await findExistingIdempotentJob(db, ownerId, autoChunkFullKey);
+    if (existing) {
+      const plan = planVideoBeatSegments(row.shot.durationMs, reg.capabilities);
+      const segments = plan.segmentsSeconds.length > 0 ? plan.segmentsSeconds : [4];
+      return {
+        mode: "auto_chunk" as const,
+        segmentsSeconds: segments,
+        collageAssetId: null,
+        queued: [{ takeIndex: 0, jobId: existing.jobId, status: existing.status, creditsReserved: existing.creditsReserved }],
+      };
+    }
+  }
+
   // Zero-credit Smart Collage Packing when user opts in or exceeds model maxReferences
   let collageAssetId: string | null = null;
   const maxRefs = reg.capabilities.maxReferences ?? 1;
@@ -123,6 +160,11 @@ export async function queueShotMultiTakeOrChunk(
     effectiveRefs = effectiveRefs.slice(0, maxRefs);
   }
 
+  const cleanupCollageIfUnused = async () => {
+    if (!collageAssetId) return;
+    await cleanupDerivedImageAsset(db, ownerId, row.story.universeId, collageAssetId).catch(() => undefined);
+  };
+
   const videoReferenceIds =
     reg.capabilities.supportsVideoReference
       ? [...new Set([...(input.videoReferenceIds ?? []), ...(row.shot.production.videoReferenceIds ?? [])])].slice(0, 2)
@@ -135,72 +177,66 @@ export async function queueShotMultiTakeOrChunk(
     const plan = planVideoBeatSegments(row.shot.durationMs, reg.capabilities);
     const segments = plan.segmentsSeconds.length > 0 ? plan.segmentsSeconds : [4];
     const firstDur = segments[0]!;
-    const fullKey = buildScopedIdempotencyKey("autochunk", [shotId, modelCode, 0, idempotencyKey]);
-    const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
-    if (existing) {
+    const fullKey = autoChunkFullKey!;
+
+    try {
+      const quote = await createQuote(db, ownerId, {
+        universeId: row.story.universeId,
+        shotId,
+        modelCode,
+        kind: "video",
+        referenceSelection: effectiveRefs.length ? "manual" : "auto",
+        referenceVersionIds: effectiveRefs,
+        providerProcessingAccepted: input.providerProcessingAccepted,
+        parameters: {
+          feature: "shot",
+          storyId: row.story.id,
+          sceneId: row.scene.id,
+          durationSeconds: firstDur,
+          aspectRatio: "16:9",
+          generateAudio: Boolean(input.generateAudio && reg.capabilities.supportsNativeAudio),
+          contactShotLead,
+          ...(videoReferenceIds.length ? { videoReferenceIds } : {}),
+          ...(collageAssetId ? { collageMode: true } : {}),
+          autoChunkPlan: {
+            segmentsSeconds: segments,
+            currentIndex: 0,
+            shotId,
+          },
+          prompt: `${basePrompt} [Beat 1/${segments.length}, ${firstDur}s]`.slice(0, 2000),
+          title: `${row.shot.title} · Beat 1/${segments.length}`.slice(0, 120),
+        },
+      });
+      const job = await submitJob(
+        db,
+        ownerId,
+        { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
+        fullKey,
+      );
       return {
         mode: "auto_chunk" as const,
         segmentsSeconds: segments,
         collageAssetId,
-        queued: [{ takeIndex: 0, jobId: existing.jobId, status: existing.status, creditsReserved: existing.creditsReserved }],
+        queued: [{ takeIndex: 0, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved }],
       };
+    } catch (error) {
+      await cleanupCollageIfUnused();
+      throw error;
     }
-
-    const quote = await createQuote(db, ownerId, {
-      universeId: row.story.universeId,
-      shotId,
-      modelCode,
-      kind: "video",
-      referenceSelection: effectiveRefs.length ? "manual" : "auto",
-      referenceVersionIds: effectiveRefs,
-      providerProcessingAccepted: input.providerProcessingAccepted,
-      parameters: {
-        feature: "shot",
-        storyId: row.story.id,
-        sceneId: row.scene.id,
-        durationSeconds: firstDur,
-        aspectRatio: "16:9",
-        generateAudio: Boolean(input.generateAudio && reg.capabilities.supportsNativeAudio),
-        contactShotLead,
-        ...(videoReferenceIds.length ? { videoReferenceIds } : {}),
-        ...(collageAssetId ? { collageMode: true } : {}),
-        autoChunkPlan: {
-          segmentsSeconds: segments,
-          currentIndex: 0,
-          shotId,
-        },
-        prompt: `${basePrompt} [Beat 1/${segments.length}, ${firstDur}s]`.slice(0, 2000),
-        title: `${row.shot.title} · Beat 1/${segments.length}`.slice(0, 120),
-      },
-    });
-    const job = await submitJob(
-      db,
-      ownerId,
-      { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-      fullKey,
-    );
-    return {
-      mode: "auto_chunk" as const,
-      segmentsSeconds: segments,
-      collageAssetId,
-      queued: [{ takeIndex: 0, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved }],
-    };
   }
 
   // Multi-Take Batch (2-3 parallel takes with distinct seeds)
   const requestedCount = Math.min(3, Math.max(2, Math.round(input.takeCount ?? 2)));
-  const [{ limits }, activeRows] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
-    db
-      .select({ active: count() })
-      .from(generationJobs)
-      .where(
-        and(
-          eq(generationJobs.ownerUserId, ownerId),
-          inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
-        ),
+  const activeRows = await db
+    .select({ active: count() })
+    .from(generationJobs)
+    .where(
+      and(
+        eq(generationJobs.ownerUserId, ownerId),
+        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
       ),
-  ]);
+    );
+  const { limits } = effective;
   const budgetSlots = Math.max(1, limits.jobs - Number(activeRows[0]?.active ?? 0));
   const actualCount = Math.min(requestedCount, budgetSlots);
   const batchId = randomUUID().slice(0, 24);
@@ -271,6 +307,11 @@ export async function queueShotMultiTakeOrChunk(
     }
   }
 
+  if (queued.length === 0 && collageAssetId) {
+    await cleanupCollageIfUnused();
+    collageAssetId = null;
+  }
+
   return {
     mode: "multi_take" as const,
     batchId,
@@ -299,7 +340,20 @@ export async function queueAssetMaskInpaint(
   },
   idempotencyKey: string,
 ) {
-  const chosenModelCode = input.modelCode?.trim() || "image-nano-banana-3";
+  let chosenModelCode = input.modelCode?.trim() || "";
+  if (!chosenModelCode) {
+    const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+    const resolved = await resolveAvailableModel(db, {
+      kind: "image",
+      preferredCodes: DEFAULT_MASK_INPAINT_PRIORITY,
+      allowedModelCodes: effective.limits.allowedModelCodes,
+      predicate: (m) => Boolean(m.capabilities.supportsMaskInpaint),
+    });
+    if (!resolved) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    chosenModelCode = resolved.code;
+  }
   const chosenEntry = getModelRegistryEntry(chosenModelCode);
   if (!chosenEntry || chosenEntry.kind !== "image" || !chosenEntry.capabilities.supportsMaskInpaint) {
     throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
@@ -441,6 +495,7 @@ export async function queueAssetMaskInpaint(
       parameters: {
         feature: "general",
         inpaintMaskAssetId: maskAssetId,
+        zeroDriftComposite: true,
         aspectRatio: "16:9",
         prompt: `Localized mask inpaint edit: ${input.prompt.trim()}. Preserve every unmasked pixel, lighting angle, and texture seamlessly.`.slice(0, 2000),
         title: `${(source.title || "Asset").slice(0, 96)} (Inpainted)`,

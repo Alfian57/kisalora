@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api-error";
 import { createLogger } from "@/lib/logger";
 import { sendBonusCreditResetMail } from "@/lib/mail/transport";
 import { jakartaParts, makeJakartaDate, parseJakartaDateTime } from "@/lib/time/jakarta";
+import { findActiveAccountBan, notActivelyBanned } from "@/modules/account/ban-predicate";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { planCodes, type PlanCode } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -167,6 +168,9 @@ export async function updateCreditResetSchedule(
       active: raw.active ?? existing.active,
     });
     const nextRunAt = merged.active ? computeNextRunAt(merged, now) : null;
+    if (merged.scheduleType === "once" && merged.active && !nextRunAt) {
+      throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+    }
     const [updated] = await tx
       .update(creditResetSchedules)
       .set({
@@ -287,7 +291,12 @@ export async function executeCreditResetSchedule(
     const verifiedUsers = await db
       .select({ id: user.id, email: user.email, name: user.name, locale: user.locale })
       .from(user)
-      .where(and(eq(user.emailVerified, true), eq(user.role, "user"), isNull(user.deletedAt)))
+      .where(and(
+        eq(user.emailVerified, true),
+        eq(user.role, "user"),
+        isNull(user.deletedAt),
+        notActivelyBanned(user.id, now),
+      ))
       .orderBy(asc(user.createdAt));
 
     for (const account of verifiedUsers) {
@@ -295,6 +304,9 @@ export async function executeCreditResetSchedule(
       try {
         outcome = await db.transaction(async (tx) => {
           await lockVerifiedOwner(tx, account.id);
+          if (await findActiveAccountBan(tx, account.id, now)) {
+            return { eligible: false as const, planCode: "explorer" as PlanCode, granted: 0 };
+          }
           const effective = await readEffectivePlan(tx, account.id, now);
           if (targetPlans && !targetPlans.has(effective.code)) {
             return { eligible: false as const, planCode: effective.code, granted: 0 };
@@ -358,7 +370,7 @@ export async function executeCreditResetSchedule(
       }
     }
 
-    const completedAt = new Date();
+    const completedAt = options?.now ? now : new Date();
     const nextRunAt = schedule.scheduleType === "once"
       ? null
       : computeNextRunAt(schedule, completedAt);
@@ -392,6 +404,7 @@ export async function executeCreditResetSchedule(
 
     return { duplicate: false as const, run: finishedRun! };
   } catch (error) {
+    const failedAt = options?.now ? now : new Date();
     const message = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500);
     await db
       .update(creditResetRuns)
@@ -402,14 +415,14 @@ export async function executeCreditResetSchedule(
         totalCreditsGranted,
         breakdownByPlan: breakdown,
         errorMessage: message,
-        completedAt: new Date(),
+        completedAt: failedAt,
       })
       .where(eq(creditResetRuns.id, createdRun.id));
     if (schedule.scheduleType !== "once") {
-      const nextRetryAt = computeNextRunAt(schedule, new Date());
+      const nextRetryAt = computeNextRunAt(schedule, failedAt);
       await db
         .update(creditResetSchedules)
-        .set({ nextRunAt: nextRetryAt, updatedAt: new Date() })
+        .set({ nextRunAt: nextRetryAt, updatedAt: failedAt })
         .where(eq(creditResetSchedules.id, schedule.id))
         .catch(() => undefined);
     }

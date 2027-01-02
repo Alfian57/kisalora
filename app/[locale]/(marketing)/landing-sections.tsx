@@ -1,6 +1,13 @@
+import { getDatabase } from "@/db/client";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+  listEffectiveAvailableModels,
+  type ProviderAvailabilityMap,
+} from "@/modules/generation/provider-availability";
 import { paymentAvailable } from "@/lib/config";
-import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { estimatePlanOutputSummary, formatExportDuration, localizedPrice } from "@/modules/plans/pricing-display";
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -10,7 +17,6 @@ import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import type { CatalogPlan } from "@/modules/plans/service";
-import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
 import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
@@ -100,11 +106,27 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
+  let activeModelCodes: Set<string> | null = null;
+  let providerAvailability: ProviderAvailabilityMap | null = null;
+  try {
+    const db = getDatabase();
+    const [effectiveModels, availability] = await Promise.all([
+      listEffectiveAvailableModels(db, { ignoreGenerationOff: true }),
+      getProviderAvailabilityMap(db),
+    ]);
+    activeModelCodes = new Set(effectiveModels.map((m) => m.code));
+    providerAvailability = availability;
+  } catch {
+    // Fallback to static registry during isolated/build-time render when DB is unavailable
+  }
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
   const isId = locale === "id";
   const cards: PricingCardData[] = catalog.map((plan) => {
-    const { code, priceCents, limits } = plan;
+    const { code, priceCents } = plan;
+    const limits = providerAvailability
+      ? applyProviderFallbacksToPlanLimits(plan.limits, providerAvailability)
+      : plan.limits;
     const annualCents = resolvePlanPriceCents(plan, "year");
     const annualMonthlyCents = effectiveMonthlyPriceCents(plan, "year");
     const monthlyDisplay = localizedPrice(priceCents, locale);
@@ -115,6 +137,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
     const allowedEntries = (limits.allowedModelCodes ?? [])
+      .filter((m) => !activeModelCodes || activeModelCodes.has(m))
       .map((m) => getModelRegistryEntry(m))
       .filter((e): e is NonNullable<typeof e> => e !== undefined && modelPermittedByContentPolicy(e.code, true));
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
@@ -145,10 +168,17 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       features: [
         [plans.worlds, format.number(limits.universes)],
         [plans.characters, format.number(limits.characters)],
+        [
+          isId ? "Lokasi & cerita" : "Places & stories",
+          isId
+            ? `${format.number(limits.locations)} lokasi · ${format.number(limits.stories)} cerita`
+            : `${format.number(limits.locations)} places · ${format.number(limits.stories)} stories`,
+        ],
         [plans.storage, size],
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
+        [isId ? "Estimasi output" : "Est. output", estimatePlanOutputSummary(limits.credits, limits.creditPeriod, locale)],
         [isId ? "Kolaborator" : "Collaborators", limits.collaborators > 0
           ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
           : (isId ? "Solo" : "Solo")],

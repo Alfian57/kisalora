@@ -2,7 +2,6 @@ import { execFile as execFileCallback } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import type { Transaction } from "@/db/connect";
 import { assetDependencies, storedImages } from "@/db/schema";
@@ -31,6 +30,7 @@ export async function extractAndPersistVideoTailFrame(
 ): Promise<string | null> {
   // Run inside a SAVEPOINT so any SQL error cannot abort the caller's outer transaction (25P02).
   let tailId: string | null = null;
+  let committedAssetId: string | null = null;
   const tempPath = await createScratchFilePath(`tail-${input.videoAssetId}-${randomUUID()}.png`);
   try {
     await execFile(
@@ -40,6 +40,8 @@ export async function extractAndPersistVideoTailFrame(
         "-hide_banner",
         "-loglevel",
         "error",
+        "-protocol_whitelist",
+        "file,pipe",
         "-y",
         "-sseof",
         "-0.5",
@@ -72,16 +74,26 @@ export async function extractAndPersistVideoTailFrame(
           universeId: input.universeId,
           assetType: "image",
           renderSource: "extract",
+          originalName: `tail-frame-${input.videoAssetId}.png`,
           title: `${input.videoTitle.slice(0, 96)} (Last Frame)`,
           tags: ["tail-frame", "continuity-relay"],
           folder: input.folder.slice(0, 80),
           parentAssetId: input.videoAssetId,
           syntheticPolicyVersion: input.syntheticPolicyVersion ?? null,
-          bytes: 1,
+          mime: "image/png",
+          bytes: fileInfo.size,
+          sha256,
+          width: meta.width,
+          height: meta.height,
+          readyAt: input.now,
         })
         .returning({ id: storedImages.id });
 
       if (!inserted) return null;
+      const { limits } = await readEffectivePlan(sp, input.ownerUserId, input.now);
+      await enforceAccountCapacity(sp, input.ownerUserId, limits);
+
+      committedAssetId = inserted.id;
       await commitStagedAsset(
         input.ownerUserId,
         input.universeId,
@@ -93,21 +105,6 @@ export async function extractAndPersistVideoTailFrame(
         "image/png",
       );
 
-      await sp
-        .update(storedImages)
-        .set({
-          originalName: `tail-frame-${input.videoAssetId}.png`,
-          mime: "image/png",
-          bytes: fileInfo.size,
-          sha256,
-          width: meta.width,
-          height: meta.height,
-          readyAt: input.now,
-        })
-        .where(eq(storedImages.id, inserted.id));
-
-      const { limits } = await readEffectivePlan(sp, input.ownerUserId, input.now);
-      await enforceAccountCapacity(sp, input.ownerUserId, limits);
       await sp
         .insert(assetDependencies)
         .values({
@@ -121,8 +118,9 @@ export async function extractAndPersistVideoTailFrame(
     });
     return tailId;
   } catch {
-    if (tailId) {
-      await deleteAssetObject(input.ownerUserId, input.universeId, "image", tailId).catch(() => undefined);
+    const toClean = tailId ?? committedAssetId;
+    if (toClean) {
+      await deleteAssetObject(input.ownerUserId, input.universeId, "image", toClean).catch(() => undefined);
     }
     return null;
   } finally {

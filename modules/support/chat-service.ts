@@ -339,7 +339,7 @@ export async function handleSupportChat({
       detectedLocale: replyLocale,
       status: "answered",
       responseMode: "rag_only",
-      modelUsed: "rag-only",
+      modelUsed: runtimeModel.fallbackFromModelCode ? "rag-provider-fallback" : "rag-only",
       latencyMs: Date.now() - startedAt,
     };
   }
@@ -445,6 +445,12 @@ export async function handleSupportChat({
         messages: [{ role: "system", content: systemPrompt }, ...userOnlyHistory],
         maxOutputTokens: runtimeModel.maxOutputTokens,
         temperature: runtimeModel.temperature,
+        logContext: {
+          feature: "support_chat",
+          ownerUserId: userId ?? null,
+          estimatedCostMicroUsd: reservedEstimatedMicroUsd || null,
+          processSource: "web",
+        },
       },
       deterministic,
     );

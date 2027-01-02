@@ -575,6 +575,66 @@ export async function prepareUniverseExport(
       };
     });
 
+    // Emit pure copy-paste per-shot prompt files + production guides when ZIP entry budget permits
+    const entryBudgetForShotPrompts = Math.max(
+      0,
+      PORTABLE_MAX_ENTRIES - stagedAssets.length - promptFiles.length - 12,
+    );
+    let addedShotFiles = 0;
+    const storyPrefixMultiple = structuredStories.length > 1;
+    for (const [stIdx, story] of structuredStories.entries()) {
+      for (const scene of story.scenes) {
+        const scCode = String(scene.position).padStart(2, "0");
+        const folder = storyPrefixMultiple
+          ? `prompts/ep-${String(stIdx + 1).padStart(2, "0")}-scene-${scCode}`
+          : `prompts/scene-${scCode}`;
+        for (const shot of scene.shots) {
+          if (addedShotFiles + 2 > entryBudgetForShotPrompts) break;
+          const shCode = String(shot.position).padStart(2, "0");
+          const purePrompt = (shot.visualPrompt?.trim() || shot.action || shot.title).trim();
+          const guideLines = [
+            `# S${scCode}-${shCode} · ${shot.title}`,
+            `- **Scene**: ${scene.title}`,
+            `- **Duration**: ${(shot.durationMs / 1000).toFixed(1)}s`,
+            `- **Camera**: ${shot.camera || shot.production.cameraAngle || "auto"}`,
+            ...(shot.production.characterPosture ? [`- **Posture**: ${shot.production.characterPosture}`] : []),
+            ...(shot.production.scaleAnchorNote ? [`- **Scale Anchor**: ${shot.production.scaleAnchorNote}`] : []),
+            ...(shot.production.audioMode ? [`- **Audio Mode**: ${shot.production.audioMode}`] : []),
+            ...(shot.production.pictureId ? [`- **Keyframe Asset**: media/${shot.production.pictureId}`] : []),
+            ...(shot.production.videoId ? [`- **Video Asset**: media/${shot.production.videoId}`] : []),
+            ...(shot.production.multiAnglePlan?.length
+              ? [
+                  "",
+                  "## Multi-Angle Cut Plan",
+                  ...shot.production.multiAnglePlan.map(
+                    (seg) => `- [${seg.startSec}s–${seg.endSec}s] ${seg.cameraAngle ?? "auto"}: ${seg.action}`,
+                  ),
+                ]
+              : []),
+            ...(shot.dialogue.length
+              ? [
+                  "",
+                  "## Dialogue",
+                  ...shot.dialogue.map(
+                    (d) => `- [${(d.startMs / 1000).toFixed(1)}s–${(d.endMs / 1000).toFixed(1)}s] **${d.speaker}** (${d.spokenLanguage}): "${d.text}"`,
+                  ),
+                ]
+              : []),
+            "",
+            "## Copy-Paste Prompt",
+            "```text",
+            purePrompt,
+            "```",
+          ].join("\n");
+          promptFiles.push(
+            { path: `${folder}/s${scCode}-${shCode}-prompt.txt`, content: Buffer.from(`${purePrompt}\n`, "utf8") },
+            { path: `${folder}/s${scCode}-${shCode}-guide.md`, content: Buffer.from(`${guideLines}\n`, "utf8") },
+          );
+          addedShotFiles += 2;
+        }
+      }
+    }
+
     const [relationships, connections, slots] = await Promise.all([
       db.select().from(characterRelationships).where(eq(characterRelationships.universeId, universe.id)),
       db.select().from(locationConnections).where(eq(locationConnections.universeId, universe.id)),

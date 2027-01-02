@@ -128,11 +128,13 @@ describe("provider key-pool classification & config-store builders (TEST-P0-7)",
       providerAuditEntityId("elevenlabs"),
       providerAuditEntityId("vertex"),
       providerAuditEntityId("alibaba"),
+      providerAuditEntityId("nexabot"),
     ];
-    expect(new Set(ids).size).toBe(3);
-    for (const provider of ["elevenlabs", "vertex", "alibaba"] as const) {
+    expect(new Set(ids).size).toBe(4);
+    for (const provider of ["elevenlabs", "vertex", "alibaba", "nexabot"] as const) {
       const seed = defaultProviderSeed(provider);
       expect(seed.provider).toBe(provider);
+      expect(seed.enabled).toBe(provider !== "nexabot");
       const budgets = getEnvBudgetDefaults(provider);
       expect(typeof budgets).toBe("object");
     }

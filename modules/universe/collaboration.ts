@@ -1,12 +1,13 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { universeInvitations, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
+import { getActiveAccountBan } from "@/modules/account/moderation";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverse } from "./service";
@@ -88,6 +89,7 @@ export async function createInvitation(ownerId: string, universeId: string, valu
         tx.select({ memberCount: count() }).from(universeMembers).where(eq(universeMembers.universeId, universeId)),
         tx.select({ pendingInviteCount: count() }).from(universeInvitations).where(and(
           eq(universeInvitations.universeId, universeId),
+          ne(universeInvitations.email, input.email),
           isNull(universeInvitations.acceptedAt),
           isNull(universeInvitations.revokedAt),
           gt(universeInvitations.expiresAt, now),
@@ -197,6 +199,14 @@ export async function acceptInvitation(userId: string, token: string) {
       const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
         .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
       if (!project || project.deletedAt || project.archivedAt) throw notFound();
+      const [owner] = await tx
+        .select({ deletedAt: user.deletedAt })
+        .from(user)
+        .where(eq(user.id, invitation.ownerUserId))
+        .limit(1);
+      if (!owner || owner.deletedAt || await getActiveAccountBan(invitation.ownerUserId, tx)) {
+        throw notFound();
+      }
       const { limits } = await readEffectivePlan(tx, invitation.ownerUserId);
       const [{ memberCount }] = await tx
         .select({ memberCount: count() })

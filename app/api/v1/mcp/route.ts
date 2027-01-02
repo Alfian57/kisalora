@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const ctx = await authenticateMcpBearer(request.headers.get("authorization"));
     let body: unknown;
     try {
-      body = await readJson(request, 262_144);
+      body = await readJson(request, 2_097_152);
     } catch (error) {
       if (error instanceof ApiError) {
         return NextResponse.json(jsonRpcError(null, -32600, error.code), {

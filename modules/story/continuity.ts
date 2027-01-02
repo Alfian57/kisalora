@@ -26,7 +26,18 @@ import {
 } from "./continuity-bridge";
 import { castIds, type ContinuityWarning } from "./production";
 import { buildPrompt, buildShotDirectionSummary } from "./prompt";
-import { estimateSpeechMs, MAX_RELAY_GENERATIONS, propChanges, relayCompatible, screenDirectionReversed, shotCamera, shotCastChanged, shotScreenDirection } from "./video-guardrails";
+import { analyzeSpatialShot, checkAxisLineCrossed } from "./spatial-math";
+import {
+  detectPostureScaleDrift,
+  estimateSpeechMs,
+  MAX_RELAY_GENERATIONS,
+  propChanges,
+  relayCompatible,
+  screenDirectionReversed,
+  shotCamera,
+  shotCastChanged,
+  shotScreenDirection,
+} from "./video-guardrails";
 import { relayDepth } from "@/modules/generation/relay-lineage";
 import { sceneStateFields } from "./schemas";
 
@@ -376,6 +387,44 @@ export async function shotContinuity(
       && prior.production.lighting.trim().toLowerCase() !== shot.production.lighting.trim().toLowerCase()) {
       warn("lighting", prior.production.lighting, shot.production.lighting);
     }
+    // Posture & scale continuity across continuous same-scene shots
+    if (previousShot && !shotCastChanged(prior, shot)) {
+      const postureCheck = detectPostureScaleDrift(prior, shot);
+      if (postureCheck.drifted) {
+        warn("postureScaleDrift", postureCheck.before, postureCheck.after);
+      }
+      // 180-degree camera axis rule check when location has a spatialStage
+      const axisCheck = checkAxisLineCrossed(
+        location?.details?.spatialStage,
+        prior.production.spatialBlocking,
+        shot.production.spatialBlocking,
+      );
+      if (axisCheck.crossed) {
+        warn("axisLineCrossed", `axis ${axisCheck.beforeSide}`, `axis ${axisCheck.afterSide}`);
+      }
+    }
+  }
+
+  // Deterministic spatial frustum, occlusion, anatomical left/right & destination checks
+  const spatialStage = location?.details?.spatialStage;
+  const spatialAnalysis = spatialStage && shot.production.spatialBlocking
+    ? analyzeSpatialShot(spatialStage, shot.production.spatialBlocking, `${shot.visualPrompt} ${shot.action}`)
+    : null;
+  if (spatialAnalysis) {
+    if (spatialAnalysis.promptMentionsOffScreen.length > 0) {
+      warn("reverseAngleLandmarkError", "off-screen", spatialAnalysis.promptMentionsOffScreen.join(", "));
+    }
+    if (spatialAnalysis.occlusionRisks.length > 0) {
+      warn("foregroundOcclusionRisk", spatialAnalysis.occlusionRisks[0]!.occluderName, spatialAnalysis.occlusionRisks[0]!.actorName);
+    }
+    if (spatialAnalysis.anatomyMismatches.length > 0) {
+      const m = spatialAnalysis.anatomyMismatches[0]!;
+      warn("anatomyLeftRightMismatch", `${m.actorName} (${m.anatomicalSide} -> ${m.screenSide})`, m.promptContradiction);
+    }
+    if (spatialAnalysis.destinationRisks.length > 0) {
+      const d = spatialAnalysis.destinationRisks[0]!;
+      warn("wrongDestinationDirection", d.destinationName, d.expectedScreenDirection);
+    }
   }
 
   // Fixed loophole: no longer silently disabled by generic scene.transition text!
@@ -412,6 +461,8 @@ export async function shotContinuity(
   const shotDirection = buildShotDirectionSummary(shot, scene, {
     effectiveBeforeState: inheritedState.effectiveBefore,
     continuityWeave: shot.continuityMeta?.continuityWeave,
+    locationSpace: location?.details?.space,
+    axisSide: spatialAnalysis?.computedAxisSide ?? location?.details?.spatialStage?.defaultAxisSide ?? null,
   });
 
   const prompt = buildPrompt(
@@ -452,6 +503,8 @@ export async function shotContinuity(
     warnings,
     shot,
     scene,
+    location: location ?? null,
+    spatialAnalysis,
     prior,
     candidateTail,
     dialogue,

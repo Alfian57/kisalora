@@ -133,5 +133,9 @@
   "done": "Selesai",
   "newProject": "Buat proyek",
   "continueAt": "Lanjut dari {time}",
-  "trailer": "Trailer & Iklan"
+  "trailer": "Trailer & Iklan",
+  "moreTools": "Lore & Lainnya",
+  "moreToolsHint": "Hubungan, Peta Tempat, Ensiklopedia Dunia & Trailer",
+  "moreWorkspace": "Alat lainnya",
+  "coreProduction": "Alur utama"
 }

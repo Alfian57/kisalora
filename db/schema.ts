@@ -36,6 +36,15 @@ import type {
 import type { CameraAngleMode, CameraAnglePreset } from "@/modules/story/camera-angles";
 import type { UserTourState } from "@/modules/universe/tours";
 import type { McpScope } from "@/modules/mcp/types";
+import type {
+  RefundAlternativeAction,
+  RefundEligibilitySnapshot,
+  RefundEligibilityTier,
+  RefundNetworkReferenceType,
+  RefundReasonCategory,
+  RefundRequestStatus,
+  RefundRetentionEventType,
+} from "@/modules/billing/refund-contracts";
 
 export type ContextSourceRef = {
   kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference";
@@ -710,6 +719,7 @@ export const storedImages = pgTable("stored_images", {
 export const referenceSlots = [
   "masterSheet",
   "accessoriesSheet",
+  "faceOnly",
 ] as const;
 export const characterReferenceSlots = pgTable("character_reference_slots", {
   versionId: uuid("character_version_id").notNull().references(() => characterVersions.id),
@@ -862,6 +872,9 @@ export type LayeredRenderManifest = {
   durationMs: number;
   fps?: number;
   watermark?: boolean;
+  masterAudioPreset?: "raw" | "youtube_14" | "cinema_24" | "mobile_clarity";
+  provenanceComment?: string;
+  antiBandingExport?: boolean;
   range: TimeRange;
   composition: Composition;
   retryJobId?: string;
@@ -957,8 +970,20 @@ export const generationQuotes = pgTable("generation_quotes", {
     endReferenceId?: string;
     audioReferenceId?: string;
     videoReferenceId?: string;
+    videoInputMode?: "start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only";
+    referenceRoles?: Array<{ assetId: string; role: string; label?: string; cutTimeSec?: number }>;
+    audioMode?: "silent" | "diegetic_only" | "diegetic_and_dialogue" | "full_score";
+    facePatchBox?: {
+      sourceAssetId: string;
+      x: number;
+      y: number;
+      size: number;
+      featherPx?: number;
+    };
+    zeroDriftComposite?: boolean;
     dialogueId?: string;
     dialogueRevision?: number;
+    dialogueSourceText?: string;
     voiceSpeed?: number;
     voiceStability?: number;
     voiceSimilarityBoost?: number;
@@ -1378,6 +1403,64 @@ export const billingReviews = pgTable("billing_reviews", {
   `),
 ]);
 
+export const refundRequests = pgTable("refund_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
+  checkoutIntentId: uuid("checkout_intent_id").notNull().references(() => checkoutIntents.id),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  providerPaymentId: varchar("provider_payment_id", { length: 80 }),
+  grantId: uuid("grant_id").references(() => creditGrants.id),
+  status: varchar("status", { length: 24 }).$type<RefundRequestStatus>().notNull().default("PENDING_REVIEW"),
+  reasonCategory: varchar("reason_category", { length: 40 }).$type<RefundReasonCategory>().notNull(),
+  reasonDetails: varchar("reason_details", { length: 1000 }).notNull(),
+  eligibilityTier: varchar("eligibility_tier", { length: 32 }).$type<RefundEligibilityTier>().notNull(),
+  eligibilitySnapshot: jsonb("eligibility_snapshot").$type<RefundEligibilitySnapshot>().notNull(),
+  dodoRefundId: varchar("dodo_refund_id", { length: 80 }),
+  refundedAmountCents: integer("refunded_amount_cents"),
+  refundFeeCents: integer("refund_fee_cents"),
+  currency: varchar("currency", { length: 8 }).notNull().default("USD"),
+  networkReference: varchar("network_reference", { length: 120 }),
+  networkReferenceType: varchar("network_reference_type", { length: 40 }).$type<RefundNetworkReferenceType>(),
+  networkReferenceUpdatedAt: time("network_reference_updated_at"),
+  providerFailureCode: varchar("provider_failure_code", { length: 64 }),
+  providerFailureMessage: varchar("provider_failure_message", { length: 500 }),
+  reviewedBy: uuid("reviewed_by").references(() => user.id),
+  reviewedAt: time("reviewed_at"),
+  adminDecisionNote: varchar("admin_decision_note", { length: 500 }),
+  completedAt: time("completed_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("refund_requests_active_intent_uidx").on(table.checkoutIntentId)
+    .where(sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED_PROCESSING', 'REFUNDED')`),
+  index("refund_requests_owner_created_idx").on(table.ownerUserId, table.createdAt),
+  index("refund_requests_status_created_idx").on(table.status, table.createdAt),
+  index("refund_requests_reason_created_idx").on(table.reasonCategory, table.createdAt),
+  index("refund_requests_provider_payment_idx").on(table.providerPaymentId),
+  index("refund_requests_dodo_refund_idx").on(table.dodoRefundId),
+  check("refund_requests_payment_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
+  check("refund_requests_status_check", sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED_PROCESSING', 'REFUNDED', 'REJECTED', 'FAILED', 'WITHDRAWN')`),
+  check("refund_requests_eligibility_check", sql`${table.eligibilityTier} IN ('STANDARD_ELIGIBLE', 'EXCEPTION_REVIEW_ONLY')`),
+]);
+
+export const refundRetentionEvents = pgTable("refund_retention_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
+  checkoutIntentId: uuid("checkout_intent_id").notNull().references(() => checkoutIntents.id),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  eventType: varchar("event_type", { length: 24 }).$type<RefundRetentionEventType>().notNull(),
+  reasonCategory: varchar("reason_category", { length: 40 }).$type<RefundReasonCategory>(),
+  alternativeAction: varchar("alternative_action", { length: 32 }).$type<RefundAlternativeAction>(),
+  refundRequestId: uuid("refund_request_id").references(() => refundRequests.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (table) => [
+  index("refund_retention_events_created_idx").on(table.createdAt),
+  index("refund_retention_events_reason_idx").on(table.reasonCategory, table.createdAt),
+  index("refund_retention_events_owner_intent_idx").on(table.ownerUserId, table.checkoutIntentId),
+  check("refund_retention_events_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
+  check("refund_retention_events_type_check", sql`${table.eventType} IN ('FLOW_OPENED', 'REASON_SELECTED', 'ALTERNATIVE_CHOSEN', 'REQUEST_SUBMITTED')`),
+]);
+
 export const appSettings = pgTable("app_settings", {
   key: varchar("key", { length: 64 }).primaryKey(),
   value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
@@ -1697,6 +1780,8 @@ export type ProviderEndpointConfig = {
   // ElevenLabs
   dataResidency?: "global" | "eu" | "in";
   webhookEnabled?: boolean;
+  // NexaBot
+  nexabotPlanMode?: "auto" | "credits" | "api_unlimited" | "muse_api_unlimited";
 };
 
 export type ProviderCredentialMetadata = {
@@ -1705,6 +1790,10 @@ export type ProviderCredentialMetadata = {
   clientEmailMasked?: string;
   privateKeyIdPrefix?: string;
   region?: string;
+  nexabotRegularCredit?: number;
+  nexabotPremiumCredit?: number;
+  nexabotMuseApiUnlimitedActive?: boolean;
+  nexabotMuseApiParallel?: number;
 };
 
 export const aiProviderConfigs = pgTable("ai_provider_configs", {
@@ -1722,7 +1811,7 @@ export const aiProviderConfigs = pgTable("ai_provider_configs", {
   updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 }, (table) => [
-  check("ai_provider_configs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("ai_provider_configs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')`),
   check("ai_provider_configs_billing_check", sql`${table.billingMode} IN ('credit_pool', 'postpaid')`),
   check(
     "ai_provider_configs_budget_check",
@@ -1760,7 +1849,7 @@ export const providerApiKeys = pgTable("provider_api_keys", {
 }, (table) => [
   index("provider_api_keys_priority_idx").on(table.provider, table.enabled, table.priority, table.createdAt),
   uniqueIndex("provider_api_keys_single_active_idx").on(table.provider).where(sql`${table.isActivePointer} = true`),
-  check("provider_api_keys_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("provider_api_keys_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')`),
   check("provider_api_keys_type_check", sql`${table.credentialType} IN ('api_key', 'gcp_service_account_json', 'gcp_wif_json')`),
   check("provider_api_keys_priority_check", sql`${table.priority} >= 0`),
   check("provider_api_keys_errors_check", sql`${table.consecutiveErrors} >= 0`),
@@ -1787,11 +1876,92 @@ export const aiProviderSpendLedger = pgTable("ai_provider_spend_ledger", {
   index("ai_provider_spend_job_idx").on(table.jobId),
   index("ai_provider_spend_active_idx").on(table.provider, table.status, table.createdAt)
     .where(sql`${table.status} IN ('RESERVED', 'COMMITTED')`),
-  check("ai_provider_spend_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'mock')`),
+  check("ai_provider_spend_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')`),
   check("ai_provider_spend_status_check", sql`${table.status} IN ('RESERVED', 'COMMITTED', 'RELEASED')`),
   check(
     "ai_provider_spend_amounts_check",
     sql`${table.estimatedMicroUsd} >= 0 AND (${table.actualMicroUsd} IS NULL OR ${table.actualMicroUsd} >= 0)`,
+  ),
+]);
+
+export type AiProviderLogMode = "live" | "mock";
+export type AiProviderLogCategory = "media" | "llm" | "audio_tool" | "health_check";
+export type AiProviderLogStatus = "SUCCESS" | "ERROR" | "TIMEOUT" | "BLOCKED";
+export type AiProviderLogMetadata = {
+  region?: string;
+  authSource?: "db_pool" | "adc_env" | "mock";
+  asyncMode?: boolean;
+  submitLatencyMs?: number;
+  pollDurationMs?: number;
+  pollCount?: number;
+  downloadLatencyMs?: number;
+  outputBytes?: number;
+  outputMime?: string;
+  outputKind?: "direct_file" | "url" | "async_submitted" | "text" | "transcript" | "voice" | "health";
+  attemptNumber?: number;
+  resolution?: string;
+  aspectRatio?: string;
+  durationSeconds?: number;
+  referenceCount?: number;
+  messageCount?: number;
+  jsonMode?: boolean;
+  wordCount?: number;
+  tier?: string;
+  remainingCredits?: number;
+  baseUrl?: string;
+  failoverErrors?: string[];
+  processSource?: "web" | "worker";
+  [key: string]: string | number | boolean | string[] | null | undefined;
+};
+
+export const aiProviderLogs = pgTable("ai_provider_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull(),
+  providerMode: varchar("provider_mode", { length: 8 }).$type<AiProviderLogMode>().notNull(),
+  category: varchar("category", { length: 24 }).$type<AiProviderLogCategory>().notNull(),
+  operation: varchar("operation", { length: 48 }).notNull(),
+  feature: varchar("feature", { length: 48 }).notNull().default("general"),
+  modelCode: varchar("model_code", { length: 48 }),
+  providerModelId: varchar("provider_model_id", { length: 80 }),
+  endpoint: varchar("endpoint", { length: 160 }),
+  status: varchar("status", { length: 16 }).$type<AiProviderLogStatus>().notNull(),
+  httpStatus: integer("http_status"),
+  responseTimeMs: integer("response_time_ms").notNull(),
+  startedAt: time("started_at").notNull(),
+  completedAt: time("completed_at").notNull(),
+  providerKeyId: uuid("provider_key_id").references(() => providerApiKeys.id, { onDelete: "set null" }),
+  keyLabelSnapshot: varchar("key_label_snapshot", { length: 80 }),
+  keyPrefixSnapshot: varchar("key_prefix_snapshot", { length: 64 }),
+  failoverAttempts: integer("failover_attempts").notNull().default(0),
+  jobId: uuid("job_id").references(() => generationJobs.id, { onDelete: "set null" }),
+  ownerUserId: uuid("owner_user_id").references(() => user.id, { onDelete: "set null" }),
+  providerRequestId: varchar("provider_request_id", { length: 160 }),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  cachedTokens: integer("cached_tokens"),
+  estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }),
+  actualCostMicroUsd: bigint("actual_cost_micro_usd", { mode: "number" }),
+  errorCode: varchar("error_code", { length: 64 }),
+  errorCategory: varchar("error_category", { length: 32 }),
+  errorMessage: text("error_message"),
+  metadata: jsonb("metadata").$type<AiProviderLogMetadata>().notNull().default({}),
+  createdAt: createdAt(),
+}, (table) => [
+  index("ai_provider_logs_created_idx").on(table.createdAt, table.id),
+  index("ai_provider_logs_provider_created_idx").on(table.provider, table.createdAt),
+  index("ai_provider_logs_status_created_idx").on(table.status, table.createdAt),
+  index("ai_provider_logs_mode_created_idx").on(table.providerMode, table.createdAt),
+  index("ai_provider_logs_category_created_idx").on(table.category, table.createdAt),
+  index("ai_provider_logs_job_idx").on(table.jobId),
+  index("ai_provider_logs_key_idx").on(table.providerKeyId, table.createdAt),
+  check("ai_provider_logs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')`),
+  check("ai_provider_logs_mode_check", sql`${table.providerMode} IN ('live', 'mock')`),
+  check("ai_provider_logs_category_check", sql`${table.category} IN ('media', 'llm', 'audio_tool', 'health_check')`),
+  check("ai_provider_logs_status_check", sql`${table.status} IN ('SUCCESS', 'ERROR', 'TIMEOUT', 'BLOCKED')`),
+  check("ai_provider_logs_timing_check", sql`${table.responseTimeMs} >= 0 AND ${table.failoverAttempts} >= 0`),
+  check(
+    "ai_provider_logs_metrics_check",
+    sql`(${table.inputTokens} IS NULL OR ${table.inputTokens} >= 0) AND (${table.outputTokens} IS NULL OR ${table.outputTokens} >= 0) AND (${table.cachedTokens} IS NULL OR ${table.cachedTokens} >= 0) AND (${table.estimatedCostMicroUsd} IS NULL OR ${table.estimatedCostMicroUsd} >= 0) AND (${table.actualCostMicroUsd} IS NULL OR ${table.actualCostMicroUsd} >= 0)`,
   ),
 ]);
 

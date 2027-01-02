@@ -269,6 +269,7 @@ export async function authenticateMcpBearer(authorizationHeader: string | null):
       and(
         eq(mcpTokens.tokenHash, tokenHash),
         isNull(mcpTokens.revokedAt),
+        isNull(user.deletedAt),
         or(isNull(mcpTokens.expiresAt), gt(mcpTokens.expiresAt, now)),
       ),
     )

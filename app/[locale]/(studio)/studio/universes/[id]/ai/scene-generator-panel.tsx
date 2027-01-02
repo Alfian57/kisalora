@@ -26,7 +26,7 @@ import {
 } from "@/modules/generation/scene-contracts";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
-import { ModelPicker } from "./model-picker";
+import { ModelPicker, type SelectableAiModel } from "./model-picker";
 import css from "./ai-studio.module.css";
 
 const JOB_STATUS_KEYS = [
@@ -105,7 +105,9 @@ export function SceneGeneratorPanel({
     !normalizedDefaultLang.startsWith("id") && !normalizedDefaultLang.startsWith("en") ? (defaultLanguage ?? "") : "",
   );
   const customToneOptions = (creativeConfig?.sceneTones ?? []).filter((item) => !builtinToneSet.has(item.slug));
-  const [modelCode, setModelCode] = useState("llm-qwen-flash");
+  const [modelCode, setModelCode] = useState("");
+  const [availableLlmModels, setAvailableLlmModels] = useState<SelectableAiModel[]>([]);
+  const [llmModelsLoaded, setLlmModelsLoaded] = useState(false);
   const [cameraAngleMode, setCameraAngleMode] = useState<CameraAngleMode>("auto");
   const [cameraAngle, setCameraAngle] = useState<CameraAnglePreset>("establishing");
   const [includeDialogue, setIncludeDialogue] = useState(true);
@@ -251,8 +253,11 @@ export function SceneGeneratorPanel({
         }),
       });
       if (!response.ok) {
-        setError(t("scene.errorFailed"));
-        notifyError(t("scene.errorFailed"));
+        const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        const msg = code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED" ? t("providerDisabled") : t("scene.errorFailed");
+        setError(msg);
+        notifyError(msg);
         return;
       }
       const json = (await response.json()) as { data: { quoteId: string; creditAmount: number; availableCredits: number; canGenerate: boolean } };
@@ -274,7 +279,13 @@ export function SceneGeneratorPanel({
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": quote.key },
         body: JSON.stringify({ quoteId: quote.quoteId }),
       });
-      if (!response.ok) throw new Error("Generation unavailable");
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        setError(code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED" ? t("providerDisabled") : t("scene.errorFailed"));
+        setBusy(false);
+        return;
+      }
       const { data } = await response.json() as { data: { jobId: string; status: string } };
       setBlueprint(null);
       setJob({ id: data.jobId, storyId });
@@ -340,6 +351,10 @@ export function SceneGeneratorPanel({
           kind="llm"
           value={modelCode}
           disabled={busy}
+          onModelsLoaded={(list) => {
+            setAvailableLlmModels(list);
+            setLlmModelsLoaded(true);
+          }}
           onChange={(code) => setModelCode(code)}
         />
 
@@ -500,10 +515,13 @@ export function SceneGeneratorPanel({
           <input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} />
           {locale === "id" ? "Izinkan pemrosesan konteks oleh provider AI jika mode live aktif." : "Allow AI provider processing of context when live mode is active."}
         </label>
+        {llmModelsLoaded && availableLlmModels.length === 0 && (
+          <p className={css.errorText} role="status">{t("providerDisabled")}</p>
+        )}
         {error && <p className={css.errorText} role="alert">{error}</p>}
 
         <div className={css.actions}>
-          <button type="submit" className={css.primaryBtn} disabled={busy || prompt.trim().length < 5}>
+          <button type="submit" className={css.primaryBtn} disabled={busy || prompt.trim().length < 5 || !modelCode || (llmModelsLoaded && availableLlmModels.length === 0)}>
             <Icon name="sparkles" size={15} />
             {busy ? t("scene.drafting") : t("scene.previewAction")}
           </button>

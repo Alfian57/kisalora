@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import type { Database } from "@/db/connect";
 import {
+  accountBans,
   characters,
   characterVersions,
   generationJobs,
@@ -298,7 +299,7 @@ describe("Phase 4 Integration: TemplateLibrary, Visual Consistency & Team Worksp
       const afterReset = await expireAndReadCredit(tx, creator.account.id, month2Mid);
       const mktAvail = afterReset.grants.filter((g) => g.source === "TOPUP").reduce((s, g) => s + g.available, 0);
       expect(mktAvail).toBe(10_000);
-      expect(afterReset.available).toBe(10_450);
+      expect(afterReset.available).toBe(10_800);
     });
   });
 
@@ -703,5 +704,101 @@ describe("Phase 4 Integration: TemplateLibrary, Visual Consistency & Team Worksp
       status: 403,
       code: "PLAN_LIMIT_REACHED",
     });
+  });
+
+  it("IT1-05: blocks team admin from inviting or removing peer admins and rejects re-inviting existing members", async () => {
+    const owner = await fixture(setup.db);
+    const admin1 = await fixture(setup.db);
+    const admin2 = await fixture(setup.db);
+    const editor = await fixture(setup.db);
+    const candidate = await fixture(setup.db);
+    await grantPlan(setup.db, owner.account.id, "studio");
+
+    const team = await createTeam(owner.account.id, { name: "RBAC Guard Team", description: "" });
+    const inv1 = await inviteTeamMember(owner.account.id, team.id, { email: admin1.account.email, role: "admin" });
+    const inv2 = await inviteTeamMember(owner.account.id, team.id, { email: admin2.account.email, role: "admin" });
+    const invEd = await inviteTeamMember(owner.account.id, team.id, { email: editor.account.email, role: "editor" });
+    await acceptTeamInvitation(admin1.account.id, inv1.token);
+    await acceptTeamInvitation(admin2.account.id, inv2.token);
+    await acceptTeamInvitation(editor.account.id, invEd.token);
+
+    // Admin cannot invite another admin
+    await expect(
+      inviteTeamMember(admin1.account.id, team.id, { email: candidate.account.email, role: "admin" }),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+
+    // Admin cannot re-invite an already joined member
+    await expect(
+      inviteTeamMember(admin1.account.id, team.id, { email: editor.account.email, role: "reviewer" }),
+    ).rejects.toMatchObject({ status: 409, code: "ALREADY_MEMBER" });
+
+    // Admin cannot remove another admin
+    await expect(
+      removeTeamMember(admin1.account.id, team.id, admin2.account.id),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+
+    // Owner CAN remove an admin
+    const removed = await removeTeamMember(owner.account.id, team.id, admin2.account.id);
+    expect(removed).toEqual({ removed: true });
+  });
+
+  it("IT3-08: rejects admin approval of a community template listing whose creator is actively banned", async () => {
+    const [admin] = await setup.db
+      .insert(user)
+      .values({ name: "Ban Check Admin", email: `ban-mod-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
+      .returning();
+    const creator = await fixture(setup.db);
+    await grantPlan(setup.db, creator.account.id, "creator");
+
+    const [personalTpl] = await setup.db
+      .insert(projectTemplates)
+      .values({
+        ownerUserId: creator.account.id,
+        scope: "personal",
+        name: "Banned Creator Pack",
+        description: "Test listing for banned creator guard",
+        genre: "Fantasy",
+        projectLanguage: "en",
+        category: "starter",
+        published: true,
+        snapshot: {
+          schemaVersion: 1,
+          coverAssetId: null,
+          assets: [],
+          characters: [],
+          characterRelationships: [],
+          locations: [],
+          locationConnections: [],
+          worldRecords: [],
+          stories: [],
+        },
+        stats: {
+          characters: 0,
+          relationships: 0,
+          locations: 0,
+          worldRecords: 0,
+          stories: 0,
+          assets: 0,
+          totalBytes: 0,
+        },
+      })
+      .returning();
+
+    const listing = await publishTemplateLibraryListing(creator.account.id, {
+      templateId: personalTpl!.id,
+      title: "Banned Creator Starter",
+      summary: "Should not be approvable while banned",
+      category: "starter",
+    });
+
+    await setup.db.insert(accountBans).values({
+      userId: creator.account.id,
+      reason: "Policy violation during review",
+      expiresAt: null,
+    });
+
+    await expect(
+      moderateTemplateLibraryListing(admin!.id, listing.id, { decision: "approve", note: "Attempt approve" }),
+    ).rejects.toMatchObject({ status: 409, code: "CREATOR_BANNED" });
   });
 });

@@ -8,7 +8,7 @@ import { universeId } from "@/modules/universe/schemas";
 
 const videoIdInput = z.strictObject({
   spokenLine: z.string().trim().max(200).optional(),
-  durationSeconds: z.number().int().min(4).max(6).optional(),
+  durationSeconds: z.number().int().min(2).max(6).optional(),
   modelCode: z.string().trim().min(1).max(40).optional(),
   quoteOnly: z.boolean().optional(),
   providerProcessingAccepted: z.literal(true).optional(),

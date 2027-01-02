@@ -102,30 +102,46 @@ describe("welcome sample project onboarding", () => {
     });
     expect(sidebar.folders).toEqual([{ id: folder.id, name: "Film Pendek" }]);
 
-    // Explorer 1-project limit blocks creating a second project while sample exists
+    // Explorer 3-project limit allows 2 original projects alongside the welcome sample
+    await createUniverse(newUser.id, {
+      name: "My Own World 1",
+      description: "",
+      genre: "Sci-Fi",
+      projectLanguage: "id",
+      template: "blank",
+    });
+    await createUniverse(newUser.id, {
+      name: "My Own World 2",
+      description: "",
+      genre: "Mystery",
+      projectLanguage: "id",
+      template: "blank",
+    });
     await expect(createUniverse(newUser.id, {
-      name: "My Own World",
+      name: "My Fourth World",
       description: "",
       genre: "Sci-Fi",
       projectLanguage: "id",
       template: "blank",
     })).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
 
-    // Deleting the sample project frees the Explorer slot and NEVER auto-recreates the sample
+    // Deleting the sample project frees 1 Explorer slot and NEVER auto-recreates the sample
     await deleteUniverse(newUser.id, seededId!);
     const afterDelete = await ensureWelcomeSampleProject(newUser.id, "id");
     expect(afterDelete).toBeNull();
-    const emptyList = await listUniverses(newUser.id, { limit: 10 });
-    expect(emptyList.items).toHaveLength(0);
+    const afterDeleteList = await listUniverses(newUser.id, { limit: 10 });
+    expect(afterDeleteList.items).toHaveLength(2);
 
-    // User can now freely create their own brand-new project
+    // User can now freely create a replacement project (back to 3 total)
     const ownProject = await createUniverse(newUser.id, {
       name: "Dunia Baru Saya",
-      description: "Proyek orisinal pertama",
+      description: "Proyek pengganti contoh",
       genre: "Fantasi",
       projectLanguage: "id",
       template: "blank",
     });
     expect(ownProject.name).toBe("Dunia Baru Saya");
+    const finalList = await listUniverses(newUser.id, { limit: 10 });
+    expect(finalList.items).toHaveLength(3);
   });
 });

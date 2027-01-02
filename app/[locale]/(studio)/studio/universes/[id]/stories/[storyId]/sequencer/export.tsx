@@ -8,12 +8,14 @@ import { FieldCaption } from "@/app/form-fields";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { RangePreview } from "./range-preview";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
+import type { MasterAudioPreset } from "@/modules/render/contracts";
+import type { TimelineProvenanceReport } from "@/modules/render/provenance-report";
 import { sceneRange, type Media } from "@/modules/timeline/assembly";
 import { durationMs, hasVisibleRange, type TimeRange } from "@/modules/timeline/composition";
 import { timecode } from "@/modules/timeline/editing";
 import { contentUrl, type EditorProps } from "./editor-types";
 import { Modal, NumberField, Tool } from "./controls";
-import { RequestError, requestData } from "./requests";
+import { RequestError, buildRenderExportIdempotencyKey, requestData } from "./requests";
 import type { TimelineState } from "./use-timeline";
 import styles from "./editor.module.css";
 
@@ -87,7 +89,24 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   const [sceneId, setSceneId] = useState(scenes[0]?.id);
   const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: max === null ? duration : Math.min(duration, max * 1000) });
   const [height, setHeight] = useState(limits.maxRenderHeight || 720);
+  const [masterAudioPreset, setMasterAudioPreset] = useState<MasterAudioPreset>("youtube_14");
+  const [embedAiProvenance, setEmbedAiProvenance] = useState(true);
+  const [antiBandingExport, setAntiBandingExport] = useState(true);
+  const [provenance, setProvenance] = useState<TimelineProvenanceReport | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/v1/stories/${encodeURIComponent(storyId)}/timeline/provenance`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { data?: TimelineProvenanceReport } | null) => {
+        if (active && json?.data) setProvenance(json.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [storyId]);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const range = scope === "whole" ? { startMs: 0, endMs: duration }
@@ -127,11 +146,27 @@ export function ExportDialog({ project, timeline, history, close, media }: {
     try {
       const saved = retryJobId ? undefined : await flush();
       if (!retryJobId && !saved) { setError(t("saveError")); return; }
-      const wmTag = limits.renderWatermark ? "wm" : "clean";
-      const key = retryJobId ? `retry:${retryJobId}`
-        : `v2:${storyId}:${saved?.revision}:${range.startMs}:${range.endMs}:${height}:${wmTag}`;
+      const key = buildRenderExportIdempotencyKey({
+        retryJobId,
+        storyId,
+        revision: saved?.revision,
+        range,
+        height,
+        masterAudioPreset,
+        antiBandingExport,
+        embedAiProvenance,
+        renderWatermark: limits.renderWatermark,
+      });
       const body = retryJobId ? { retryJobId } : {
-        schemaVersion: 2, storyId, universeId: projectId, revision: saved?.revision, height, range,
+        schemaVersion: 2,
+        storyId,
+        universeId: projectId,
+        revision: saved?.revision,
+        height,
+        range,
+        masterAudioPreset,
+        embedAiProvenance,
+        antiBandingExport,
       };
       const job = await requestData(endpoint, jobInfo, "POST", body, key);
       history.refresh(job);
@@ -168,7 +203,44 @@ export function ExportDialog({ project, timeline, history, close, media }: {
               {limits.maxRenderHeight >= 1080 && <option value={1080}>1080p</option>}
             </select>
           </label>
+          <label>
+            <FieldCaption>{locale === "id" ? "Mastering Audio" : "Audio Mastering"}</FieldCaption>
+            <select value={masterAudioPreset} onChange={(event) => setMasterAudioPreset(event.target.value as MasterAudioPreset)}>
+              <option value="youtube_14">{locale === "id" ? "YouTube / Reels (-14 LUFS)" : "YouTube / Reels (-14 LUFS)"}</option>
+              <option value="mobile_clarity">{locale === "id" ? "Mobile Clarity EQ (-14 LUFS + Vokal)" : "Mobile Clarity EQ (-14 LUFS + Vocal)"}</option>
+              <option value="cinema_24">{locale === "id" ? "Cinema Broadcast (-24 LUFS)" : "Cinema Broadcast (-24 LUFS)"}</option>
+              <option value="raw">{locale === "id" ? "Raw Limiter (Tanpa Loudnorm)" : "Raw Limiter (No Loudnorm)"}</option>
+            </select>
+          </label>
         </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 6 }}>
+          <input type="checkbox" checked={embedAiProvenance} onChange={(e) => setEmbedAiProvenance(e.target.checked)} />
+          <span>
+            {locale === "id"
+              ? "Sematkan metadata provenance AI (kepatuhan YouTube / TikTok)"
+              : "Embed AI provenance metadata tag (YouTube / TikTok compliance)"}
+          </span>
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 4 }}>
+          <input type="checkbox" checked={antiBandingExport} onChange={(e) => setAntiBandingExport(e.target.checked)} />
+          <span>
+            {locale === "id"
+              ? "Anti-Banding adegan gelap/kabut (FFmpeg Deband + Micro-Dither)"
+              : "Anti-Banding for dark/foggy scenes (FFmpeg Deband + Micro-Dither)"}
+          </span>
+        </label>
+        {provenance && (
+          <div style={{ marginTop: 8, padding: 8, borderRadius: 6, border: "1px solid var(--studio-border)", fontSize: 11.5 }}>
+            <strong>
+              {locale === "id"
+                ? `Laporan Provenance & Disclosure AI (0 cr) · ${provenance.aiPercentage}% Media AI`
+                : `AI Provenance & Disclosure Report (0 cr) · ${provenance.aiPercentage}% AI Media`}
+            </strong>
+            <p style={{ margin: "4px 0 0" }}>
+              {locale === "id" ? provenance.disclosureTextId : provenance.disclosureTextEn}
+            </p>
+          </div>
+        )}
         {scope === "section" && <label><FieldCaption required>{t("section")}</FieldCaption>
           <select required value={sceneId} onChange={(event) => setSceneId(event.target.value)}>
             {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.title}</option>)}

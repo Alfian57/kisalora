@@ -1,9 +1,10 @@
-import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { notFound } from "next/navigation";
 import { getDatabase } from "@/db/client";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
 import { parsePageParam } from "@/lib/pagination";
+import { computeAiCapabilityFlags } from "@/modules/generation/provider-availability";
+import { listModels } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { readStoryboard } from "@/modules/story/service";
 import { getProjectPreferences } from "@/modules/universe/hub";
@@ -21,14 +22,16 @@ export default async function SequencerPage({ params, searchParams }:
   const { id, storyId } = await params;
   if (!universeId.safeParse(storyId).success) notFound();
   const { ownerId, universe, role, path } = await ownedUniverse(id);
-  const [story, timeline, plan, preferences, episodes, search] = await Promise.all([
+  const [story, timeline, plan, preferences, episodes, search, activeModels] = await Promise.all([
     readStoryboard(ownerId, storyId), readTimeline(ownerId, storyId),
     getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     getProjectPreferences(ownerId, id), listEditorEpisodes(ownerId, id), searchParams,
+    listModels(getDatabase()),
   ]).catch((error: unknown): never => {
     if (error instanceof ApiError && error.status === 404) notFound();
     throw error;
   });
+  const aiCapabilities = computeAiCapabilityFlags(activeModels);
   const { limits } = plan;
   const aiProvider = getGenerationProviderMode() === "live" ? "live" as const : "mock" as const;
   const mode = typeof search.mode === "string" && ["audio", "export"].includes(search.mode) ? search.mode : "edit";
@@ -91,7 +94,9 @@ export default async function SequencerPage({ params, searchParams }:
       planCode={plan.code}
       aiLimits={limits}
       aiProvider={aiProvider}
-      restrictedMediaAllowed={generationAvailable() && modelPermittedByContentPolicy("video-lipsync", aiProvider === "live")}
+      restrictedMediaAllowed={generationAvailable() && aiCapabilities.lipSync}
+      audioIsolationAllowed={generationAvailable() && aiCapabilities.audioIsolation}
+      promptExpandAvailable={aiCapabilities.promptExpand}
       initial={{ ...timeline, checkpoints: timeline.checkpoints.map((entry) => ({
         ...entry, createdAt: entry.createdAt.toISOString(),
       })) }} />

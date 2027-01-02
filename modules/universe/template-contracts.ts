@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SceneState, WorldDetails, referenceSlots } from "@/db/schema";
+import type { AudioAssetCategory } from "@/modules/generation/model-registry";
 import type { CharacterPersona } from "@/modules/story/persona";
 import type { CharacterProfile, LocationDetails, ShotProduction } from "@/modules/story/production";
 import type {
@@ -51,6 +52,7 @@ export const templateCategorySchema = z.string().trim().min(1).max(48);
 export type TemplateAssetSnapshot = {
   id: string;
   assetType: "image" | "audio" | "video";
+  audioCategory?: AudioAssetCategory | null;
   originalName: string;
   title: string;
   tags: string[];
@@ -166,9 +168,11 @@ export type TemplateStorySnapshot = {
       position: number;
       title: string;
       action: string;
+      visualPrompt?: string;
       camera: string;
       durationMs: number;
       characterVersionId: string | null;
+      tailFrameAssetId?: string | null;
       production: ShotProduction;
       dialogueLines: Array<{
         speaker: string;

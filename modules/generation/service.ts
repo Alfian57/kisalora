@@ -27,7 +27,12 @@ import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { compilePromptWithHarness, estimatePromptTokens } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
-import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
+import {
+  applyPronunciationLexicon,
+  is2dStylizedCreativeConfig,
+  normalizeCreativeConfig,
+  resolveCulturalGroundingDirective,
+} from "@/modules/universe/creative-config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
@@ -56,6 +61,7 @@ import { captionTaskSchema } from "./caption-task";
 import {
   budgetQuoteForProvider,
   configuredModelCost,
+  countMonthlyLlmUsage,
   reserveProviderSpend,
   settleProviderSpendForJob,
 } from "./budget";
@@ -63,6 +69,14 @@ import { getLlmProviderMode } from "./providers/llm";
 import { getEffectiveProviderConfig, listEffectiveProviderConfigs } from "./providers/config-store";
 import { listCachedEnabledModelRows } from "./catalog-cache";
 import { isActiveAiProvider } from "./providers/registry";
+import {
+  applyProviderFallbacksToPlans,
+  computeAiCapabilityFlags,
+  getProviderAvailabilityMap,
+  isExplorerFallbackVideoActive,
+  resolveEffectiveModelMonthlyUsage,
+  splitProvidersByStatus,
+} from "./provider-availability";
 import {
   generationCreditCost,
   generationPricingEstimate,
@@ -206,7 +220,7 @@ export async function getGenerationWorkspaceStatus(
     .limit(1);
   if (!project) throw missing();
 
-  const [baseModels, heartbeatRows, planAndBalance, catalogPlans] = await Promise.all([
+  const [baseModels, heartbeatRows, planAndBalance, rawCatalogPlans, providerAvailability] = await Promise.all([
     listModels(db),
     db
       .select({ lastSeenAt: systemHeartbeats.lastSeenAt })
@@ -226,11 +240,17 @@ export async function getGenerationWorkspaceStatus(
       return { plan, availableCredits: balances.available, modelUsage };
     }),
     readActivePlanList(db),
+    getProviderAvailabilityMap(db),
   ]);
 
+  const catalogPlans = applyProviderFallbacksToPlans(rawCatalogPlans, providerAvailability);
   const enrichedModels: PublicModelEntry[] = baseModels.map((model) => {
     const cap = planAndBalance.plan.limits.modelMonthlyCaps?.[model.code] ?? null;
-    const used = planAndBalance.modelUsage.get(model.code) ?? 0;
+    const used = resolveEffectiveModelMonthlyUsage(
+      model.code,
+      planAndBalance.plan.limits,
+      planAndBalance.modelUsage,
+    );
     return {
       ...model,
       allowedByPlan: isModelAllowedForPlan(planAndBalance.plan.limits, model.code),
@@ -242,12 +262,16 @@ export async function getGenerationWorkspaceStatus(
 
   const lastSeen = heartbeatRows[0]?.lastSeenAt ?? null;
   const workerOnline = Boolean(lastSeen && now.getTime() - lastSeen.getTime() < 30_000);
+  const { enabledProviders, disabledProviders } = splitProvidersByStatus(providerAvailability);
   return {
     available: generationAvailable(),
     restrictedMediaAllowed: enrichedModels.some(
       (model) => model.code === "audio-dubbing" || model.code === "audio-voice-changer",
     ),
     providerMode: getGenerationProviderMode(),
+    enabledProviders,
+    disabledProviders,
+    capabilities: computeAiCapabilityFlags(enrichedModels),
     workerOnline,
     workerLastSeenAt: lastSeen ? lastSeen.toISOString() : null,
     availableCredits: planAndBalance.availableCredits,
@@ -275,7 +299,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     const providerKey = (row.provider || registry.provider) as ActiveAiProvider;
     const isLiveForKind = kind === "llm" ? llmMode === "live" : mode === "live";
     if (!modelPermittedByContentPolicy(row.code, isLiveForKind)) return [];
-    if (isLiveForKind && enabledProviders.get(providerKey) === false) return [];
+    if (enabledProviders.get(providerKey) === false) return [];
     if (isLiveForKind && kind !== "llm" && !configuredModelCost(row.code, row.estimatedCostMicroUsd)) return [];
     const capabilities: ModelCapabilities = {
       ...registry.capabilities,
@@ -310,19 +334,25 @@ export async function listModelsForAccount(db: Database, ownerId: string, univer
       eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
     if (!project) throw missing();
   }
-  const [models, catalogPlans, effective] = await Promise.all([
+  const [models, rawCatalogPlans, effective, providerAvailability] = await Promise.all([
     listModels(db),
     readActivePlanList(db),
     db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+    getProviderAvailabilityMap(db),
   ]);
+  const catalogPlans = applyProviderFallbacksToPlans(rawCatalogPlans, providerAvailability);
   const enriched: PublicModelEntry[] = models.map((model) => ({
     ...model,
     allowedByPlan: isModelAllowedForPlan(effective.limits, model.code),
     requiredPlan: requiredPlanForModel(model.code, catalogPlans),
     monthlyCap: effective.limits.modelMonthlyCaps?.[model.code] ?? null,
   }));
+  const { enabledProviders, disabledProviders } = splitProvidersByStatus(providerAvailability);
   return {
     planCode: effective.code,
+    enabledProviders,
+    disabledProviders,
+    capabilities: computeAiCapabilityFlags(enriched),
     models: enriched,
     groups: groupModelsByKind(enriched),
   };
@@ -336,6 +366,7 @@ async function requireGenerationProject(
   audioReferenceId?: string | null,
   videoReferenceId?: string | null,
   requireApprovedAudio = true,
+  allowVideoAsAudio = false,
 ) {
   const [project] = await tx
     .select({ id: universes.id })
@@ -378,7 +409,9 @@ async function requireGenerationProject(
           eq(storedImages.id, audioReferenceId),
           eq(storedImages.ownerUserId, ownerId),
           eq(storedImages.universeId, universeId),
-          eq(storedImages.assetType, "audio"),
+          allowVideoAsAudio
+            ? inArray(storedImages.assetType, ["audio", "video"])
+            : eq(storedImages.assetType, "audio"),
           isNotNull(storedImages.readyAt),
           ...(requireApprovedAudio ? [isNotNull(storedImages.approvedAt)] : []),
           isNull(storedImages.archivedAt),
@@ -452,6 +485,7 @@ export async function createQuote(
       audioReferenceId,
       videoReferenceId,
       input.modelCode !== "video-lipsync" && input.kind !== "audio",
+      input.modelCode === "audio-isolation",
     );
     if (extraVideoRefIds.length > 0) {
       const foundVideos = await tx
@@ -553,7 +587,7 @@ export async function createQuote(
     if (typeof modelCap === "number") {
       const start = resolveCurrentMonthlyWindow(periodStart, now).start;
       const usageMap = await readModelMonthlyUsage(tx, ownerId, start);
-      if ((usageMap.get(input.modelCode) ?? 0) >= modelCap) {
+      if (resolveEffectiveModelMonthlyUsage(input.modelCode, limits, usageMap) >= modelCap) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
@@ -588,10 +622,10 @@ export async function createQuote(
     const isLiveKind = input.kind === "llm" ? getLlmProviderMode() === "live" : mode === "live";
     const quoteProviderMode: "mock" | ActiveAiProvider = isLiveKind ? targetProvider : "mock";
     assertModelContentPolicy(input.modelCode, isLiveKind);
+    const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
     let providerCfgMaxJob: number | null = null;
     if (isLiveKind) {
-      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
-      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
       providerCfgMaxJob = providerCfg.maxJobMicroUsd;
       if (input.kind !== "llm" && input.providerProcessingAccepted !== true) {
         throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
@@ -609,6 +643,11 @@ export async function createQuote(
       ...registry.capabilities,
       ...(catalogModel.capabilities ?? {}),
     };
+    if (mergedCapabilities.operation === "dubbing") {
+      mergedCapabilities.requiresAudioInput = false;
+      mergedCapabilities.supportsAudioInput = true;
+      mergedCapabilities.supportsVideoReference = true;
+    }
 
     // Decouple Dialogue TTS audio from visual shotContinuity checks
     const context = input.shotId && input.kind !== "audio"
@@ -669,7 +708,26 @@ export async function createQuote(
     let contextSources: Array<{ kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference"; id: string; title: string; reason?: string }> = [];
     let recommendedReferences: Array<{ assetId: string; role: string; label: string; reason: string }> = [];
 
+    let originalDialogueText: string | undefined;
     if (input.kind === "audio") {
+      originalDialogueText = input.parameters.dialogueId && input.parameters.text ? input.parameters.text : undefined;
+      const [audioUniverseMeta] = await tx
+        .select({ creativeConfig: universes.creativeConfig })
+        .from(universes)
+        .where(eq(universes.id, input.universeId))
+        .limit(1);
+      const audioLexicon = normalizeCreativeConfig(audioUniverseMeta?.creativeConfig).pronunciationLexicon;
+      if (audioLexicon.length > 0) {
+        if (input.parameters.text) {
+          input.parameters.text = applyPronunciationLexicon(input.parameters.text, audioLexicon);
+        }
+        if (input.parameters.dialogueInputs?.length) {
+          input.parameters.dialogueInputs = input.parameters.dialogueInputs.map((line) => ({
+            ...line,
+            text: applyPronunciationLexicon(line.text, audioLexicon),
+          }));
+        }
+      }
       compiledPrompt =
         input.parameters.text?.trim()
         || input.parameters.prompt?.trim()
@@ -695,6 +753,7 @@ export async function createQuote(
         locationVersionId: input.parameters.locationVersionId,
         worldRecordId: input.parameters.worldRecordId,
         maxReferences: mergedCapabilities.maxReferences ?? 0,
+        videoInputMode: input.parameters.videoInputMode,
       });
       const feature: GenerationFeature = input.parameters.feature ?? (input.shotId ? "shot" : "general");
       const combinedContinuityAnchor = [
@@ -707,8 +766,8 @@ export async function createQuote(
         uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
       }
 
-      // Master Style-Anchor Propagation: for place/character/world image generations with remaining ref slots,
-      // inherit the universe's Master Style Anchor so art texture & palette propagate automatically!
+      // Master Style-Anchor Propagation: propagate the universe's Master Style Anchor to place, character,
+      // world, scene, and shot image keyframes whenever remaining reference slots exist.
       const [universeMeta] = await tx
         .select({ creativeConfig: universes.creativeConfig })
         .from(universes)
@@ -717,11 +776,11 @@ export async function createQuote(
       const creativeCfg = normalizeCreativeConfig(universeMeta?.creativeConfig);
       if (
         input.kind === "image"
-        && (feature === "place" || feature === "character" || feature === "world")
+        && (feature === "place" || feature === "character" || feature === "world" || feature === "scene" || feature === "shot")
         && creativeCfg.masterStyleAssetId
         && !uniqueRefIds.includes(creativeCfg.masterStyleAssetId)
         && uniqueRefIds.length < (mergedCapabilities.maxReferences ?? 0)
-        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0)
+        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0 || (feature === "shot" && creativeCfg.imageEngineLock.enforceOnScene))
       ) {
         const [validStyleAnchor] = await tx
           .select({ id: storedImages.id })
@@ -742,6 +801,23 @@ export async function createQuote(
           uniqueRefIds = [...uniqueRefIds, validStyleAnchor.id];
         }
       }
+
+      const resolvedVideoInputMode = input.kind === "video"
+        ? (input.parameters.videoInputMode
+          ?? (endReferenceId
+            ? "start_end_frame"
+            : uniqueRefIds.length > 1
+              ? "reference_ingredients"
+              : uniqueRefIds.length === 1
+                ? "start_frame"
+                : "text_only"))
+        : undefined;
+
+      const resolvedAudioMode = input.parameters.audioMode
+        ?? context?.shot.production.audioMode
+        ?? (input.parameters.generateAudio
+          ? (context?.dialogue.length ? "diegetic_and_dialogue" : "diegetic_only")
+          : "silent");
 
       const videoDirection = input.kind === "video" ? [
         `Single continuous shot over ${effectiveDurationSeconds} seconds. Begin the action immediately, maintain natural motion until the end.`,
@@ -773,11 +849,28 @@ export async function createQuote(
         enhanceVisualPromptEn: input.parameters.enhanceVisualPromptEn,
         videoDirection,
         nativeAudio: input.parameters.generateAudio === true,
+        audioMode: resolvedAudioMode,
+        hasDialogueLines: Boolean(context?.dialogue.length),
         audioDriven: Boolean(audioReferenceId || extraAudioRefIds.length),
         hasSceneFrame: Boolean(uniqueRefIds[0]),
         hasVideoReference: Boolean(videoReferenceId || extraVideoRefIds.length),
+        videoInputMode: resolvedVideoInputMode,
+        referenceRoles: input.parameters.referenceRoles,
         organicRealism: input.parameters.organicRealism ?? creativeCfg.filmmakingDefaults.organicRealismDefault,
         blocking: context?.shot.production.blocking,
+        characterPosture: context?.shot.production.characterPosture,
+        scaleAnchorNote: context?.shot.production.scaleAnchorNote,
+        spatialDirectives: context?.spatialAnalysis?.promptDirectives || undefined,
+        allowCameraLook: context?.shot.production.allowCameraLook ?? context?.shot.production.spatialBlocking?.allowCameraLook,
+        culturalGrounding: resolveCulturalGroundingDirective(creativeCfg),
+        stylized2dLock: is2dStylizedCreativeConfig(creativeCfg, rag.universeGenre),
+        cameraMovement: context?.shot.production.cameraMovement,
+        motionTempo: context?.shot.production.motionTempo,
+        matchAnchor: context?.shot.production.matchAnchor,
+        multiAnglePlan: context?.shot.production.multiAnglePlan,
+        imageEngineColorProfile: creativeCfg.imageEngineLock.enabled
+          ? creativeCfg.imageEngineLock.colorGrainProfile || undefined
+          : undefined,
         microBeats: context?.shot.production.microBeats,
         flashbackCue: context?.shot.production.flashbackCue,
         contactShotLead: input.parameters.contactShotLead ?? context?.shot.production.contactShotLead,
@@ -844,11 +937,33 @@ export async function createQuote(
       }
     }
 
+    const [preflightUniverseMeta] = await tx
+      .select({ creativeConfig: universes.creativeConfig })
+      .from(universes)
+      .where(eq(universes.id, input.universeId))
+      .limit(1);
+    const preflightCreativeCfg = normalizeCreativeConfig(preflightUniverseMeta?.creativeConfig);
+    const quoteProviderAvailability = await getProviderAvailabilityMap(tx);
+
     const preflightWarnings = [...dialogueWarnings, ...editDepthWarnings, ...await videoPreflight(tx, {
       ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
       refs: uniqueRefIds, endId: endReferenceId, audioId: audioReferenceId, videoId: videoReferenceId,
-      durationSeconds: effectiveDurationSeconds, nativeAudio: input.parameters.generateAudio,
-      direction: userDirection, context,
+      durationSeconds: effectiveDurationSeconds,
+      resolution: input.parameters.resolution ?? mergedCapabilities.resolution,
+      nativeAudio: input.parameters.generateAudio,
+      videoInputMode: input.parameters.videoInputMode,
+      referenceRoles: input.parameters.referenceRoles,
+      direction: userDirection || input.parameters.prompt?.trim() || "",
+      context,
+      imageEngineLock: preflightCreativeCfg.imageEngineLock,
+      providerAvailability: quoteProviderAvailability,
+      locationInfo: context?.location
+        ? {
+            description: context.location.description,
+            details: context.location.details as Record<string, unknown>,
+            spatialStage: context.location.details?.spatialStage,
+          }
+        : null,
     })];
     const durationPlan = input.kind === "video" && input.modelCode !== "video-lipsync" && requestedDurationSeconds
       ? planVideoBeatSegments(requestedDurationSeconds * 1000, mergedCapabilities)
@@ -885,9 +1000,18 @@ export async function createQuote(
           })
         : null;
     const purchasedOnly = input.kind === "video" && !limits.standardVideo;
-    // Explorer 1x/month draft video trial (models with allowWelcomeCredits=true, e.g. video-preview-4s = 29 cr)
-    // may spend welcome credits; all other video models exclude welcome credits.
-    const excludeWelcome = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits;
+    // Explorer 1x/month draft video trial (models with allowWelcomeCredits=true, e.g. video-preview-4s = 29 cr,
+    // or fallback video-happywan-draft when Vertex AI is disabled) may spend welcome credits.
+    const providerAvailability = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits
+      ? await getProviderAvailabilityMap(tx)
+      : null;
+    const allowExplorerFallbackWelcome =
+      providerAvailability !== null
+      && isExplorerFallbackVideoActive(input.modelCode, providerAvailability);
+    const excludeWelcome =
+      input.kind === "video"
+      && !mergedCapabilities.allowWelcomeCredits
+      && !allowExplorerFallbackWelcome;
     const available = purchasedOnly
       ? balances.grants
           .filter((grant) => grant.source === "TOPUP")
@@ -957,6 +1081,7 @@ export async function createQuote(
         providerConsentVersion: quoteProviderMode !== "mock" ? "ai-providers-v2" : null,
         parameters: {
           ...input.parameters,
+          ...(originalDialogueText !== undefined ? { dialogueSourceText: originalDialogueText } : {}),
           ...(mergedCapabilities.audioCategory ? { audioCategory: mergedCapabilities.audioCategory } : {}),
           characterRevision,
           ...(preflightWarnings.length ? { preflightWarnings } : {}),
@@ -1101,6 +1226,11 @@ export async function submitJob(
     ) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
+    const targetProvider = (catalogModel.provider || registry.provider) as ActiveAiProvider;
+    const targetProviderCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!targetProviderCfg.enabled) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
     const [usedQuote] = await tx
       .select({ id: generationJobs.id })
       .from(generationJobs)
@@ -1112,13 +1242,21 @@ export async function submitJob(
       : quote.referenceId
         ? [quote.referenceId]
         : [];
-    const refIds = quote.endReferenceId ? [...new Set([...baseRefs, quote.endReferenceId])] : baseRefs;
+    const refIds = [
+      ...new Set([
+        ...baseRefs,
+        ...(quote.endReferenceId ? [quote.endReferenceId] : []),
+        ...(quote.parameters.inpaintMaskAssetId ? [quote.parameters.inpaintMaskAssetId] : []),
+      ]),
+    ];
+    const extraVideoRefIds = [...new Set(quote.parameters.videoReferenceIds ?? [])];
+    const extraAudioRefIds = [...new Set(quote.parameters.audioReferenceIds ?? [])];
     const live = quote.providerMode !== "mock";
     moderationMode(live);
     await assertRestrictedMediaInputs(tx, ownerId, quote.universeId, quote.modelCode, [
       ...refIds, ...[quote.audioReferenceId, quote.videoReferenceId].filter((id): id is string => Boolean(id)),
-      ...(quote.parameters.videoReferenceIds ?? []), ...(quote.parameters.audioReferenceIds ?? []),
-    ], live, quote.kind === "video" && Boolean(quote.audioReferenceId || quote.videoReferenceId || quote.parameters.audioReferenceIds?.length || quote.parameters.videoReferenceIds?.length));
+      ...extraVideoRefIds, ...extraAudioRefIds,
+    ], live, quote.kind === "video" && Boolean(quote.audioReferenceId || quote.videoReferenceId || extraAudioRefIds.length || extraVideoRefIds.length));
     await assertPermittedVoiceIds(tx, quote.universeId, [quote.parameters.voiceProfileCode,
       ...(quote.parameters.dialogueInputs?.map((line) => line.voiceId) ?? [])], live);
     await requireGenerationProject(
@@ -1129,7 +1267,40 @@ export async function submitJob(
       quote.audioReferenceId,
       quote.videoReferenceId,
       quote.modelCode !== "video-lipsync" && quote.kind !== "audio",
+      quote.modelCode === "audio-isolation",
     );
+    if (extraVideoRefIds.length > 0) {
+      const foundVideos = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraVideoRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, quote.universeId),
+            eq(storedImages.assetType, "video"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundVideos.length !== extraVideoRefIds.length) throw missing();
+    }
+    if (extraAudioRefIds.length > 0) {
+      const foundAudios = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraAudioRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, quote.universeId),
+            eq(storedImages.assetType, "audio"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundAudios.length !== extraAudioRefIds.length) throw missing();
+    }
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
@@ -1150,10 +1321,7 @@ export async function submitJob(
         const [{ used }] = await tx.select({ used: count() }).from(scenes)
           .where(and(eq(scenes.storyId, story.id), isNull(scenes.deletedAt)));
         if (used >= limits.scenes) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-        const [{ calls }] = await tx.select({ calls: count() }).from(generationJobs)
-          .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
-          .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationQuotes.kind, "llm"),
-            gte(generationJobs.createdAt, resolveCurrentMonthlyWindow(periodStart, now).start)));
+        const calls = await countMonthlyLlmUsage(tx, ownerId, resolveCurrentMonthlyWindow(periodStart, now).start);
         if (calls >= limits.monthlyLlmCalls) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
@@ -1161,7 +1329,7 @@ export async function submitJob(
     if (typeof modelCap === "number") {
       const start = resolveCurrentMonthlyWindow(periodStart, now).start;
       const usageMap = await readModelMonthlyUsage(tx, ownerId, start);
-      if ((usageMap.get(quote.modelCode) ?? 0) >= modelCap) {
+      if (resolveEffectiveModelMonthlyUsage(quote.modelCode, limits, usageMap) >= modelCap) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
@@ -1218,9 +1386,15 @@ export async function submitJob(
         now,
       });
     }
+    const submitProviderAvailability = quote.kind === "video" && !submitCaps.allowWelcomeCredits
+      ? await getProviderAvailabilityMap(tx)
+      : null;
+    const allowSubmitFallbackWelcome =
+      submitProviderAvailability !== null
+      && isExplorerFallbackVideoActive(quote.modelCode, submitProviderAvailability);
     const excludeWelcome =
       quote.parameters.feature === "auto-caption"
-      || (quote.kind === "video" && !submitCaps.allowWelcomeCredits);
+      || (quote.kind === "video" && !submitCaps.allowWelcomeCredits && !allowSubmitFallbackWelcome);
     await reserveCredits(
       tx,
       ownerId,

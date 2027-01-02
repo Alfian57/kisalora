@@ -40,6 +40,7 @@ type Selection =
 type PanelProps = {
   universeId?: string;
   provider?: "mock" | "live";
+  videoTestAllowed?: boolean;
   path: string;
   editable: boolean;
   isOwner?: boolean;
@@ -72,7 +73,7 @@ const environmentStateValues = ["base", "damaged", "night", "weather_shift", "cu
 const builtinEnvStateSet = new Set<string>(environmentStateValues);
 
 export function PlacePanel({
-  universeId, provider = "mock",
+  universeId, provider = "mock", videoTestAllowed = true,
   path, editable, isOwner = false, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
   characters, stories, images, selection,
   locationPreview, onExitLocationPreview,
@@ -80,6 +81,7 @@ export function PlacePanel({
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
+  const ai = useTranslations("aiStudio");
   const [editingNode, setEditingNode] = useState(false);
   const [smokeBusy, setSmokeBusy] = useState(false);
   const [smokeConsent, setSmokeConsent] = useState(false);
@@ -105,7 +107,13 @@ export function PlacePanel({
         }),
       });
       if (!res.ok) {
-        notifyError(t("smokeFailed"));
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? ai("providerDisabled")
+            : t("smokeFailed"),
+        );
         return;
       }
       notifySuccess(t("smokeQueued"));
@@ -434,7 +442,7 @@ export function PlacePanel({
               {selectedNode.details?.motivatedLightSource && (
                 <p>{`${t("golden3LightLabel")}: ${selectedNode.details.motivatedLightSource}`}</p>
               )}
-              {canEdit && isOwner && universeId && (
+              {canEdit && isOwner && universeId && videoTestAllowed && (
                 <div className={placeCss.smokeActions}>
                   {provider === "live" && (
                     <label className={placeCss.smokeConsent}>

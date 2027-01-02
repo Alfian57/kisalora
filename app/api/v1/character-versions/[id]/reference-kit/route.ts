@@ -11,7 +11,7 @@ import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
-  modelCode: z.string().trim().min(1).max(40).default("image-wan-standard"),
+  modelCode: z.string().trim().min(1).max(40).optional(),
   slots: z.array(z.enum(referenceSlots)).min(1).max(referenceSlots.length).default(["masterSheet"]),
   includeAccessories: z.boolean().optional(),
   accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
@@ -64,7 +64,7 @@ export async function POST(
     if (targetSlots.length === 0) {
       return {
         versionId,
-        modelCode: body.modelCode,
+        modelCode: body.modelCode ?? null,
         queued: [],
         failed: [],
         pendingSlots: [],
@@ -97,7 +97,7 @@ export async function POST(
 
     const queued: Array<{ slot: string; jobId: string; status: string; creditsReserved: number }> = [];
     const failed: Array<{ slot: string; code: string }> = [];
-    let resolvedModel = body.modelCode;
+    let resolvedModel = body.modelCode ?? "";
 
     for (const slot of slotsToQueue) {
       try {

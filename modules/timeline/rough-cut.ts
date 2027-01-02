@@ -5,8 +5,10 @@ import { getDatabase } from "@/db/client";
 import { scenes, shots, storedImages, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { materializeAsset } from "@/modules/asset/storage";
+import { detectVisualTailFreezeMs } from "@/modules/story/video-quality";
 import { editUniverseContent } from "@/modules/universe/service";
-import type { Clip, Composition } from "./composition";
+import { applyBeatGridToComposition, type BeatGridOptions } from "./beat-grid";
+import { createClip, durationMs as totalDurationMs, type Clip, type Composition } from "./composition";
 import { readTimeline, saveTimeline } from "./service";
 
 const execFile = promisify(execFileCallback);
@@ -14,20 +16,34 @@ const execFile = promisify(execFileCallback);
 export type RoughCutOptions = {
   trimContactShotLead?: boolean;
   trimDeadSpace?: boolean;
+  trimVisualTailFreeze?: boolean;
   tightenV1Gaps?: boolean;
   duckBgmUnderDialogue?: boolean;
   applyActionSpeedRamp?: boolean;
+  applyAudioCrossfades?: boolean;
+  cleanCropBurnedText?: boolean;
+  applyCinemaPolish?: boolean;
+  deSlowMoClips?: boolean;
+  beatGrid?: BeatGridOptions;
   contactShotIds?: ReadonlySet<string>;
   leadingSilenceByClipId?: ReadonlyMap<string, number>;
+  tailFreezeTrimByClipId?: ReadonlyMap<string, number>;
   assetDurationById?: ReadonlyMap<string, number>;
 };
 
 export type RoughCutSummary = {
   contactShotsTrimmed: number;
   silenceTrimmedClips: number;
+  tailFreezeTrimmedClips: number;
   gapsClosed: number;
   bgmClipsDucked: number;
   speedRampsApplied: number;
+  audioCrossfadesApplied: number;
+  burnedTextCroppedClips: number;
+  cinemaPolishApplied: boolean;
+  deSlowMoAdjustedClips: number;
+  beatMarkersAdded: number;
+  beatCutsSnapped: number;
 };
 
 function clampFades(clip: Clip, durationMs: number): Pick<Clip, "fadeInMs" | "fadeOutMs"> {
@@ -71,47 +87,67 @@ export function applyRoughCutTransforms(
   const summary: RoughCutSummary = {
     contactShotsTrimmed: 0,
     silenceTrimmedClips: 0,
+    tailFreezeTrimmedClips: 0,
     gapsClosed: 0,
     bgmClipsDucked: 0,
     speedRampsApplied: 0,
+    audioCrossfadesApplied: 0,
+    burnedTextCroppedClips: 0,
+    cinemaPolishApplied: false,
+    deSlowMoAdjustedClips: 0,
+    beatMarkersAdded: 0,
+    beatCutsSnapped: 0,
   };
 
   let clips: Clip[] = composition.clips.map((c) => ({ ...c }));
 
-  // 1. Trim 2-second Contact Shot lead-in + detected leading silence
+  // 1. Trim 2-second Contact Shot lead-in + detected leading silence + visual tail-freeze
   clips = clips.map((clip) => {
-    if (clip.trackId === "V1" && options.trimContactShotLead && clip.shotId && options.contactShotIds?.has(clip.shotId)) {
-      if (clip.sourceMs < 2000 && clip.durationMs > 2500) {
-        const trimBy = 2000 - clip.sourceMs;
-        const nextDuration = Math.max(500, clip.durationMs - trimBy);
-        const assetDur = clip.assetId ? options.assetDurationById?.get(clip.assetId) : undefined;
-        if (!assetDur || 2000 + Math.ceil(nextDuration * clip.speed) <= assetDur) {
+    let nextClip = clip;
+    if (nextClip.trackId === "V1" && options.trimContactShotLead && nextClip.shotId && options.contactShotIds?.has(nextClip.shotId)) {
+      if (nextClip.sourceMs < 2000 && nextClip.durationMs > 2500) {
+        const trimBy = 2000 - nextClip.sourceMs;
+        const nextDuration = Math.max(500, nextClip.durationMs - trimBy);
+        const assetDur = nextClip.assetId ? options.assetDurationById?.get(nextClip.assetId) : undefined;
+        if (!assetDur || 2000 + Math.ceil(nextDuration * nextClip.speed) <= assetDur) {
           summary.contactShotsTrimmed += 1;
-          return {
-            ...clip,
+          nextClip = {
+            ...nextClip,
             sourceMs: 2000,
             durationMs: nextDuration,
-            ...clampFades(clip, nextDuration),
+            ...clampFades(nextClip, nextDuration),
           };
         }
       }
     }
-    const leadSilence = options.trimDeadSpace ? (options.leadingSilenceByClipId?.get(clip.id) ?? 0) : 0;
-    if (clip.sourceMs === 0 && clip.speed === 1 && leadSilence >= 250 && clip.durationMs - leadSilence >= 800) {
-      const clampedTrim = Math.min(leadSilence, 1500);
-      const nextDuration = clip.durationMs - clampedTrim;
-      const assetDur = clip.assetId ? options.assetDurationById?.get(clip.assetId) : undefined;
-      if (!assetDur || clampedTrim + nextDuration <= assetDur) {
-        summary.silenceTrimmedClips += 1;
-        return {
-          ...clip,
-          sourceMs: clip.sourceMs + clampedTrim,
-          durationMs: nextDuration,
-          ...clampFades(clip, nextDuration),
+    const tailFreezeTargetEndMs = options.trimVisualTailFreeze ? options.tailFreezeTrimByClipId?.get(nextClip.id) : undefined;
+    if (nextClip.trackId === "V1" && typeof tailFreezeTargetEndMs === "number" && tailFreezeTargetEndMs > nextClip.sourceMs) {
+      const maxVisibleDuration = Math.floor((tailFreezeTargetEndMs - nextClip.sourceMs) / Math.max(0.1, nextClip.speed));
+      if (maxVisibleDuration >= 500 && maxVisibleDuration < nextClip.durationMs - 150) {
+        summary.tailFreezeTrimmedClips += 1;
+        nextClip = {
+          ...nextClip,
+          durationMs: maxVisibleDuration,
+          ...clampFades(nextClip, maxVisibleDuration),
         };
       }
     }
-    return clip;
+    const leadSilence = options.trimDeadSpace ? (options.leadingSilenceByClipId?.get(nextClip.id) ?? 0) : 0;
+    if (nextClip.sourceMs === 0 && nextClip.speed === 1 && leadSilence >= 250 && nextClip.durationMs - leadSilence >= 800) {
+      const clampedTrim = Math.min(leadSilence, 1500);
+      const nextDuration = nextClip.durationMs - clampedTrim;
+      const assetDur = nextClip.assetId ? options.assetDurationById?.get(nextClip.assetId) : undefined;
+      if (!assetDur || clampedTrim + nextDuration <= assetDur) {
+        summary.silenceTrimmedClips += 1;
+        nextClip = {
+          ...nextClip,
+          sourceMs: nextClip.sourceMs + clampedTrim,
+          durationMs: nextDuration,
+          ...clampFades(nextClip, nextDuration),
+        };
+      }
+    }
+    return nextClip;
   });
 
   // 2. Ripple V1 clips to close blank dead-air gaps
@@ -211,8 +247,104 @@ export function applyRoughCutTransforms(
     }
   }
 
+  // 5. Subtle 45ms audio fade-in/out smoothing to prevent acoustic room-tone pops across cuts
+  if (options.applyAudioCrossfades) {
+    clips = clips.map((clip) => {
+      const isAudioBearing = (clip.trackId.startsWith("A") || clip.trackId === "V1") && Boolean(clip.assetId) && !clip.muted;
+      if (!isAudioBearing || clip.durationMs < 300) return clip;
+      if (clip.fadeInMs >= 30 && clip.fadeOutMs >= 30) return clip;
+      summary.audioCrossfadesApplied += 1;
+      const nextIn = Math.max(clip.fadeInMs, 45);
+      const nextOut = Math.max(clip.fadeOutMs, 45);
+      return {
+        ...clip,
+        ...clampFades({ ...clip, fadeInMs: nextIn, fadeOutMs: nextOut }, clip.durationMs),
+      };
+    });
+  }
+
+  // 6. 106% Clean-Crop to trim out accidental AI burned-in bottom-edge subtitles/watermarks
+  if (options.cleanCropBurnedText) {
+    clips = clips.map((clip) => {
+      if (clip.trackId !== "V1" || !clip.assetId || clip.scale >= 1.06) return clip;
+      summary.burnedTextCroppedClips += 1;
+      return {
+        ...clip,
+        scale: 1.07,
+        y: Number(Math.max(-0.08, clip.y - 0.025).toFixed(3)),
+      };
+    });
+  }
+
+  // 6b. 1.25x Real-Time De-Slow-Mo Conform for floaty/dreamy AI video clips
+  if (options.deSlowMoClips) {
+    clips = clips.map((clip) => {
+      if (clip.trackId !== "V1" || !clip.assetId || clip.speed !== 1 || clip.speedCurve.preset !== "none" || clip.durationMs < 1500) {
+        return clip;
+      }
+      const nextSpeed = 1.25;
+      const nextDuration = Math.max(800, Math.round(clip.durationMs / nextSpeed));
+      const assetDur = options.assetDurationById?.get(clip.assetId);
+      if (assetDur !== undefined && clip.sourceMs + Math.ceil(nextDuration * nextSpeed) > assetDur) {
+        return clip;
+      }
+      summary.deSlowMoAdjustedClips += 1;
+      return {
+        ...clip,
+        speed: nextSpeed,
+        durationMs: nextDuration,
+        ...clampFades(clip, nextDuration),
+      };
+    });
+    // Re-ripple V1 if gaps opened up from speeding up clips
+    if (options.tightenV1Gaps !== false && summary.deSlowMoAdjustedClips > 0) {
+      const v1 = clips.filter((c) => c.trackId === "V1").sort((a, b) => a.startMs - b.startMs);
+      const shiftById = new Map<string, number>();
+      let cursor = 0;
+      for (const clip of v1) {
+        shiftById.set(clip.id, cursor);
+        cursor += clip.durationMs;
+      }
+      clips = clips.map((c) => {
+        const nextStart = shiftById.get(c.id);
+        return nextStart !== undefined ? { ...c, startMs: nextStart } : c;
+      });
+    }
+  }
+
+  // 7. 1-Click Cinema Polish Pass (24fps + global top Adjustment Layer with subtle 35mm filmGrain + temporal deflicker)
+  let nextFps = composition.fps;
+  if (options.applyCinemaPolish) {
+    const totalMs = totalDurationMs({ ...composition, clips });
+    if (totalMs >= 200) {
+      const polishTrack = clips.some((c) => c.trackId === "V4") ? "V3" : "V4";
+      const existingPolish = clips.find((c) => c.isAdjustmentLayer && c.effects.some((fx) => fx.kind === "deflicker"));
+      if (!existingPolish && !clips.some((c) => c.trackId === polishTrack)) {
+        const adj = createClip(polishTrack, 0, totalMs, null, "");
+        adj.isAdjustmentLayer = true;
+        adj.effects = [
+          { id: crypto.randomUUID().slice(0, 12), kind: "deflicker", intensity: 0.45, enabled: true },
+          { id: crypto.randomUUID().slice(0, 12), kind: "filmGrain", intensity: 0.14, enabled: true },
+        ];
+        clips = [...clips, adj];
+      }
+      nextFps = 24;
+      summary.cinemaPolishApplied = true;
+    }
+  }
+
+  let nextComposition: Composition = { ...composition, fps: nextFps, clips };
+
+  // 8. Optional Structural Musical Bar Beat-Grid markers + V1 cut snapper (0 cr)
+  if (options.beatGrid) {
+    const grid = applyBeatGridToComposition(nextComposition, options.beatGrid, options.assetDurationById);
+    nextComposition = grid.composition;
+    summary.beatMarkersAdded = grid.markersAdded;
+    summary.beatCutsSnapped = grid.v1CutsSnapped;
+  }
+
   return {
-    composition: { ...composition, clips },
+    composition: nextComposition,
     summary,
   };
 }
@@ -255,9 +387,15 @@ export async function runAutomatedRoughCut(
     revision: number;
     trimContactShotLead?: boolean;
     trimDeadSpace?: boolean;
+    trimVisualTailFreeze?: boolean;
     tightenV1Gaps?: boolean;
     duckBgmUnderDialogue?: boolean;
     applyActionSpeedRamp?: boolean;
+    applyAudioCrossfades?: boolean;
+    cleanCropBurnedText?: boolean;
+    applyCinemaPolish?: boolean;
+    deSlowMoClips?: boolean;
+    beatGrid?: BeatGridOptions;
   },
 ) {
   const db = getDatabase();
@@ -334,14 +472,47 @@ export async function runAutomatedRoughCut(
     }
   }
 
+  const tailFreezeTrimByClipId = new Map<string, number>();
+  if (input.trimVisualTailFreeze) {
+    const v1VideoClips = timeline.composition.clips
+      .filter((c) => c.trackId === "V1" && Boolean(c.assetId) && assetTypeById.get(c.assetId!) === "video")
+      .slice(0, 16);
+    const tailCache = new Map<string, number | null>();
+    for (const clip of v1VideoClips) {
+      const assetId = clip.assetId!;
+      const sourceDuration = assetDurationById.get(assetId) ?? (clip.sourceMs + Math.ceil(clip.durationMs * clip.speed));
+      if (sourceDuration > 60_000) continue;
+      let targetEndMs = tailCache.get(assetId);
+      if (targetEndMs === undefined) {
+        const mat = await materializeAsset(storyRow.ownerUserId, storyRow.universeId, "video", assetId);
+        try {
+          targetEndMs = await detectVisualTailFreezeMs(mat.path, sourceDuration);
+        } finally {
+          await mat.cleanup();
+        }
+        tailCache.set(assetId, targetEndMs);
+      }
+      if (typeof targetEndMs === "number") {
+        tailFreezeTrimByClipId.set(clip.id, targetEndMs);
+      }
+    }
+  }
+
   const { composition: nextComposition, summary } = applyRoughCutTransforms(timeline.composition, {
     trimContactShotLead: input.trimContactShotLead ?? true,
     trimDeadSpace: input.trimDeadSpace ?? true,
+    trimVisualTailFreeze: input.trimVisualTailFreeze ?? false,
     tightenV1Gaps: input.tightenV1Gaps ?? true,
     duckBgmUnderDialogue: input.duckBgmUnderDialogue ?? true,
     applyActionSpeedRamp: input.applyActionSpeedRamp ?? false,
+    applyAudioCrossfades: input.applyAudioCrossfades ?? false,
+    cleanCropBurnedText: input.cleanCropBurnedText ?? false,
+    applyCinemaPolish: input.applyCinemaPolish ?? false,
+    deSlowMoClips: input.deSlowMoClips ?? false,
+    beatGrid: input.beatGrid,
     contactShotIds,
     leadingSilenceByClipId,
+    tailFreezeTrimByClipId,
     assetDurationById,
   });
 

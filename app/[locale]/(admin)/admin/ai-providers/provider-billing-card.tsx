@@ -59,13 +59,16 @@ function BudgetMeter({
 export function ProviderBillingCard({
   snapshot,
   isId,
+  onViewLogs,
 }: {
   snapshot: AdminProviderSnapshot;
   isId: boolean;
+  onViewLogs?: () => void;
 }) {
-  const { config, spend, keys, models } = snapshot;
+  const { provider, config, spend, keys, models } = snapshot;
   const activeKey = keys.find((k) => k.isActivePointer) ?? keys.find((k) => k.enabled) ?? null;
   const isCreditPool = config.billingMode === "credit_pool";
+  const isNexabot = provider === "nexabot";
 
   return (
     <section className={`${workspace.panel} ${styles.panelCard}`}>
@@ -76,9 +79,11 @@ export function ProviderBillingCard({
             <span>{isId ? "Billing & Pengendalian Anggaran" : "Billing & Budget Guardrails"}</span>
           </h3>
           <p className={styles.cardSubtext}>
-            {isCreditPool
-              ? (isId ? "Langganan paket Creator dengan saldo kredit provider + batas anggaran internal." : "Creator subscription credit pool plus server-side internal budget guardrails.")
-              : (isId ? "Tagihan postpaid (pay-as-you-go) — dikendalikan ketat oleh batas anggaran server Kisalora." : "Postpaid pay-as-you-go billing — strictly capped server-side by Kisalora budget guardrails.")}
+            {isNexabot
+              ? (isId ? "Saldo prabayar NexaBot (Regular Credit, Premium Credit, atau paket API Unlimited) + batas anggaran internal." : "NexaBot prepaid wallet (Regular Credit, Premium Credit, or API Unlimited pass) plus server-side budget guardrails.")
+              : isCreditPool
+                ? (isId ? "Langganan paket Creator dengan saldo kredit provider + batas anggaran internal." : "Creator subscription credit pool plus server-side internal budget guardrails.")
+                : (isId ? "Tagihan postpaid (pay-as-you-go) — dikendalikan ketat oleh batas anggaran server Kisalora." : "Postpaid pay-as-you-go billing — strictly capped server-side by Kisalora budget guardrails.")}
           </p>
         </div>
         <div className={styles.aiCardActions}>
@@ -89,10 +94,47 @@ export function ProviderBillingCard({
           <AdminStatus tone="neutral">
             {models.enabled} / {models.total} {isId ? "model aktif" : "models enabled"}
           </AdminStatus>
+          {onViewLogs && (
+            <button
+              type="button"
+              className={`${workspace.secondary} ${styles.aiActionBtn}`}
+              onClick={onViewLogs}
+            >
+              <Icon name="clock" size={14} />
+              {isId ? "Lihat Log" : "View Logs"}
+            </button>
+          )}
         </div>
       </header>
 
-      {isCreditPool ? (
+      {isNexabot ? (
+        <dl className={styles.aiKpiGrid}>
+          <div className={styles.aiKpiTile}>
+            <dt>{isId ? "Status Paket API" : "API Plan Status"}</dt>
+            <dd>{activeKey?.cachedTier ?? "—"}</dd>
+          </div>
+          <div className={styles.aiKpiTile}>
+            <dt>{isId ? "Regular Credit" : "Regular Credits"}</dt>
+            <dd>
+              {typeof activeKey?.credentialMetadata?.nexabotRegularCredit === "number"
+                ? activeKey.credentialMetadata.nexabotRegularCredit.toLocaleString(isId ? "id-ID" : "en-US", { maximumFractionDigits: 2 })
+                : "—"}
+            </dd>
+          </div>
+          <div className={styles.aiKpiTile}>
+            <dt>{isId ? "Premium Credit (Muse 2)" : "Premium Credit (Muse 2)"}</dt>
+            <dd>
+              {typeof activeKey?.credentialMetadata?.nexabotPremiumCredit === "number"
+                ? activeKey.credentialMetadata.nexabotPremiumCredit.toLocaleString(isId ? "id-ID" : "en-US", { maximumFractionDigits: 2 })
+                : "—"}
+            </dd>
+          </div>
+          <div className={styles.aiKpiTile}>
+            <dt>{isId ? "Batas Maks / Job" : "Max Cost / Job"}</dt>
+            <dd>{formatUsd(spend.maxJobMicroUsd)}</dd>
+          </div>
+        </dl>
+      ) : isCreditPool ? (
         <dl className={styles.aiKpiGrid}>
           <div className={styles.aiKpiTile}>
             <dt>{isId ? "Paket ElevenLabs" : "ElevenLabs Tier"}</dt>

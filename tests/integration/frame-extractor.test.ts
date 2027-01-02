@@ -128,4 +128,57 @@ describe("frame-extractor real MP4 tail frame & savepoint rollback (TEST-P1-5, B
     });
     expect(corruptResult).toEqual({ extracted: null, stillAlive: true });
   });
+
+  it("IT2-09: returns null and leaves zero orphaned files when account is over storage quota", async () => {
+    const { readdir } = await import("node:fs/promises");
+    const [overUser] = await db
+      .insert(user)
+      .values({ name: "Over Quota", email: "frame-quota@example.test", role: "user", emailVerified: true })
+      .returning({ id: user.id });
+    const [overUni] = await db
+      .insert(universes)
+      .values({ ownerUserId: overUser!.id, name: "Full World", description: "", genre: "", projectLanguage: "en" })
+      .returning({ id: universes.id });
+    const [overVid] = await db
+      .insert(storedImages)
+      .values({
+        ownerUserId: overUser!.id,
+        universeId: overUni!.id,
+        assetType: "video",
+        mime: "video/mp4",
+        bytes: 1024 * 1024 * 1024 * 10, // exceeds Explorer quota
+        width: 160,
+        height: 90,
+        durationMs: 1000,
+        readyAt: new Date(),
+        approvedAt: new Date(),
+        originalName: "huge.mp4",
+        sha256: "d".repeat(64),
+      })
+      .returning({ id: storedImages.id });
+
+    const mp4Path = join(storageDir, "quota-sample.mp4");
+    await execFile("ffmpeg", [
+      "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+      "-f", "lavfi", "-i", "color=c=0x165238:s=160x90:d=0.6:r=10",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4Path,
+    ], { timeout: 15_000 });
+
+    const result = await db.transaction((tx) =>
+      extractAndPersistVideoTailFrame(tx, {
+        ownerUserId: overUser!.id,
+        universeId: overUni!.id,
+        videoAssetId: overVid!.id,
+        videoPath: mp4Path,
+        videoTitle: "Quota Blocked",
+        folder: "Generated",
+        now: new Date(),
+      }),
+    );
+    expect(result).toBeNull();
+
+    const userStorageDir = join(storageDir, overUser!.id);
+    const exists = await readdir(userStorageDir).catch(() => [] as string[]);
+    expect(exists).toHaveLength(0);
+  });
 });

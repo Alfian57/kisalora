@@ -67,7 +67,13 @@ export function SketchToShotsDialog({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal menerjemahkan sketsa." : "Failed to translate sketch.");
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider Vision AI sedang dinonaktifkan sementara." : "Vision AI providers are temporarily unavailable.")
+            : (isId ? "Gagal menerjemahkan sketsa." : "Failed to translate sketch."),
+        );
         return;
       }
       const json = (await res.json()) as {
@@ -158,7 +164,7 @@ export function SketchToShotsDialog({
 
         <label className={toolCss.checkLabel}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Izinkan Vision AI (Vertex AI) menganalisis sketsa ini (jika mode live aktif)" : "Allow Vision AI (Vertex AI) analysis (when live mode is enabled)"}</span>
+          <span>{isId ? "Izinkan Vision AI menganalisis sketsa ini (jika mode live aktif)" : "Allow Vision AI analysis (when live mode is enabled)"}</span>
         </label>
 
         <div>

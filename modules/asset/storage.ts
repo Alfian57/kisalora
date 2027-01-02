@@ -1,4 +1,4 @@
-import { mkdir, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { getScratchDir, getStorageBackend, getStorageRoot } from "@/lib/config";
@@ -46,6 +46,13 @@ export async function createScratchFilePath(filename: string): Promise<string> {
   await mkdir(scratch, { recursive: true, mode: 0o750 });
   const resolved = await realpath(scratch);
   return join(/*turbopackIgnore: true*/ resolved, filename);
+}
+
+export async function createScratchSubdir(prefix: string): Promise<string> {
+  const scratch = getScratchDir();
+  await mkdir(scratch, { recursive: true, mode: 0o750 });
+  const resolved = await realpath(scratch);
+  return mkdtemp(join(/*turbopackIgnore: true*/ resolved, prefix));
 }
 
 export async function imageFiles(ownerId: string, universeId: string, id: string, create = false) {

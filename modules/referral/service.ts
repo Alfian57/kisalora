@@ -398,9 +398,13 @@ export async function qualifyReferralOnPaidCheckout(
     checkoutIntentId: string;
     providerPaymentId?: string | null;
     paymentMode: "mock" | "test" | "live";
+    paidPriceCents?: number;
     now?: Date;
   },
 ) {
+  if (input.paidPriceCents !== undefined && input.paidPriceCents <= 0) {
+    return null;
+  }
   const now = input.now ?? new Date();
   const [referral] = await tx
     .select()
@@ -445,8 +449,10 @@ export async function qualifyReferralOnPaidCheckout(
       .where(and(
         eq(referrals.referrerUserId, referral.referrerUserId),
         eq(referrals.paymentMode, input.paymentMode),
-        eq(referrals.status, "REWARDED"),
-        gte(referrals.rewardedAt, monthStart),
+        sql`(
+          (${referrals.status} = 'REWARDED' AND ${referrals.rewardedAt} >= ${monthStart.toISOString()}::timestamptz)
+          OR (${referrals.status} = 'PENDING_MATURATION' AND coalesce(${referrals.rewardedAt}, ${referrals.updatedAt}) >= ${monthStart.toISOString()}::timestamptz)
+        )`,
       )),
     tx
       .select({ id: billingReviews.id })
@@ -551,8 +557,14 @@ async function revokeSingleReferralGrant(
       })
       .onConflictDoNothing();
   }
-  const spent = balance ? balance.total - balance.available : 0;
-  if (spent > 0) {
+  const [{ committed }] = await tx
+    .select({
+      committed: sql<number>`coalesce(sum(-${creditLedger.reservedDelta}), 0)`.mapWith(Number),
+    })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.grantId, grantId), eq(creditLedger.type, "COMMIT")));
+  const spentOrReserved = committed + (balance?.reserved ?? 0);
+  if (spentOrReserved > 0) {
     await tx
       .insert(billingReviews)
       .values({
@@ -560,6 +572,7 @@ async function revokeSingleReferralGrant(
         intentId: null,
         providerPaymentId: `ref-clawback:${providerPaymentId}:${tag}`.slice(0, 80),
         paymentMode,
+        reasonCode: "REFUND_SPENT_CREDITS",
       })
       .onConflictDoNothing();
   }
@@ -649,6 +662,42 @@ export async function processMaturedReferrals(db: Database, now = new Date()): P
         return false;
       }
       const mode = row.paymentMode === "test" || row.paymentMode === "live" ? row.paymentMode : "mock";
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`referral-referrer:${row.referrerUserId}`}))`);
+      const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+      const [[referrerReview], [monthlyStats]] = await Promise.all([
+        tx
+          .select({ id: billingReviews.id })
+          .from(billingReviews)
+          .where(and(eq(billingReviews.ownerUserId, row.referrerUserId), isNull(billingReviews.resolvedAt)))
+          .limit(1),
+        tx
+          .select({
+            rewardedCount: count(),
+            creditsTotal: sql<number>`coalesce(sum(${referrals.referrerCredits}), 0)`.mapWith(Number),
+          })
+          .from(referrals)
+          .where(and(
+            eq(referrals.referrerUserId, row.referrerUserId),
+            eq(referrals.paymentMode, mode),
+            eq(referrals.status, "REWARDED"),
+            gte(referrals.rewardedAt, monthStart),
+          )),
+      ]);
+      const overMonthlyCap =
+        Number(monthlyStats?.rewardedCount ?? 0) >= MAX_MONTHLY_REWARDED_REFERRALS
+        || Number(monthlyStats?.creditsTotal ?? 0) + row.referrerCredits > MAX_MONTHLY_REFERRAL_CREDITS;
+      if (referrerReview || overMonthlyCap) {
+        await tx
+          .update(referrals)
+          .set({
+            status: "HOLD_REVIEW",
+            holdReason: referrerReview ? "REFERRER_BILLING_REVIEW" : "MONTHLY_CAP_REACHED",
+            updatedAt: now,
+          })
+          .where(eq(referrals.id, row.id));
+        return false;
+      }
+
       await releaseReferralRewardTx(tx, row, row.referrerCredits, row.refereeCredits, mode, now);
       return true;
     });

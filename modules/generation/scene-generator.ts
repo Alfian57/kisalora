@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { Transaction } from "@/db/connect";
-import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   billingReviews,
@@ -33,17 +33,21 @@ import { computeInheritedSceneState } from "@/modules/story/continuity-bridge";
 import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
-import { llmBudgetQuote } from "./budget";
+import { countMonthlyLlmUsage, llmBudgetQuote } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
+import { DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY, resolveAvailableModel } from "./provider-availability";
 import { submitJob } from "./service";
 import { assertSafeGenerationInputs } from "./safety";
 import { moderationMode } from "./moderation";
 import { sceneTaskSchema, type GroundedContext } from "./scene-task";
-import { getModelRegistryEntry } from "./model-registry";
+import { getModelRegistryEntry, isLlmSupportedProvider } from "./model-registry";
 import { getLlmProviderMode } from "./providers/llm";
 import {
   sceneGeneratePreviewInput,
   sceneResultSchema,
+  type AuthoredSceneBlueprint,
+  type AuthoredSceneCommitInput,
+  type SceneBlueprint,
   type SceneResult,
   type SceneGenerateCommitInput,
   type SceneGeneratePreviewRawInput,
@@ -66,6 +70,8 @@ export async function quoteGeneratedScene(
   storyId: string,
   rawInput: SceneGeneratePreviewRawInput,
 ) {
+  const callerSpecifiedModel =
+    typeof rawInput.modelCode === "string" && rawInput.modelCode.trim().length > 0;
   const input = sceneGeneratePreviewInput.parse(rawInput);
   assertSafeGenerationInputs([input.prompt]);
   if (!generationAvailable()) {
@@ -73,9 +79,11 @@ export async function quoteGeneratedScene(
   }
   const db = getDatabase();
   const story = await getStory(ownerId, storyId);
-  const registry = getModelRegistryEntry(input.modelCode);
-  if (!registry || registry.kind !== "llm") {
-    throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  if (callerSpecifiedModel) {
+    const explicitRegistry = getModelRegistryEntry(input.modelCode);
+    if (!explicitRegistry || explicitRegistry.kind !== "llm") {
+      throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+    }
   }
 
   const now = new Date();
@@ -103,8 +111,26 @@ export async function quoteGeneratedScene(
     if (recent >= 30) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
-    if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
+    if (!limits.aiSceneGenerator) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    let resolvedModelCode = input.modelCode;
+    if (!callerSpecifiedModel) {
+      const picked = await resolveAvailableModel(tx, {
+        kind: "llm",
+        allowedModelCodes: limits.allowedModelCodes,
+        preferredCodes: DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY,
+      });
+      if (!picked) {
+        throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+      }
+      resolvedModelCode = picked.code;
+    } else if (!isModelAllowedForPlan(limits, resolvedModelCode)) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    const registry = getModelRegistryEntry(resolvedModelCode);
+    if (!registry || registry.kind !== "llm") {
+      throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
     }
     const [{ usedScenes }] = await tx
       .select({ usedScenes: count() })
@@ -113,16 +139,7 @@ export async function quoteGeneratedScene(
     enforceCount(usedScenes, limits.scenes);
 
     const periodDate = resolveCurrentMonthlyWindow(periodStart, now).start;
-    const [{ usedLlm }] = await tx
-      .select({ usedLlm: count() })
-      .from(generationJobs).innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
-      .where(
-        and(
-          eq(generationQuotes.ownerUserId, ownerId),
-          eq(generationQuotes.kind, "llm"),
-          gte(generationQuotes.createdAt, periodDate),
-        ),
-      );
+    const usedLlm = await countMonthlyLlmUsage(tx, ownerId, periodDate);
     if (usedLlm >= limits.monthlyLlmCalls) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
@@ -207,7 +224,7 @@ export async function quoteGeneratedScene(
       .from(generationModelCatalog)
       .where(
         and(
-          eq(generationModelCatalog.code, input.modelCode),
+          eq(generationModelCatalog.code, resolvedModelCode),
           eq(generationModelCatalog.active, true),
           eq(generationModelCatalog.enabled, true),
         ),
@@ -235,7 +252,7 @@ export async function quoteGeneratedScene(
       maxLength: 6000,
     });
 
-    const normalizedInput = { ...input, shotCount: Math.min(input.shotCount, limits.shots, 10) };
+    const normalizedInput = { ...input, modelCode: resolvedModelCode, shotCount: Math.min(input.shotCount, limits.shots, 10) };
     const loc = rag.locations[0] ?? null;
     const context: GroundedContext = {
       storyTitle: story.title, worldStyle: rag.style?.description ?? story.style ?? "",
@@ -255,14 +272,14 @@ export async function quoteGeneratedScene(
       remainingSceneSlots: Math.max(0, limits.scenes - usedScenes), maxShotsPerScene: limits.shots,
     });
     const targetProvider = catalogModel.provider || registry.provider;
+    if (!isLlmSupportedProvider(targetProvider)) {
+      throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+    }
+    const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
     const providerMode = llmMode === "live" ? targetProvider : "mock";
     let providerCost: number | null = null;
     if (llmMode === "live") {
-      if (targetProvider !== "vertex" && targetProvider !== "alibaba") {
-        throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-      }
-      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
-      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
       providerCost = llmBudgetQuote(
         catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd,
         2,
@@ -271,7 +288,7 @@ export async function quoteGeneratedScene(
       );
     }
     const [quote] = await tx.insert(generationQuotes).values({
-      ownerUserId: ownerId, universeId: story.universeId, modelCode: input.modelCode,
+      ownerUserId: ownerId, universeId: story.universeId, modelCode: resolvedModelCode,
       modelVersion: catalogModel.version, kind: "llm", providerMode,
       providerConsentVersion: llmMode === "mock" ? null : "ai-providers-v2",
       parameters: { prompt: input.prompt, feature: "scene", language: input.language, storyId },
@@ -321,6 +338,196 @@ export async function previewGeneratedScene(ownerId: string, storyId: string, in
   return { ...parsed.data, jobId: accepted.jobId };
 }
 
+function collectAuthoredSceneWarnings(blueprint: AuthoredSceneBlueprint): string[] {
+  const warnings: string[] = [];
+  const normalizedActions = blueprint.shots.map((shot) =>
+    shot.action.toLowerCase().replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ").trim(),
+  );
+  if (new Set(normalizedActions).size < normalizedActions.length) {
+    warnings.push("repeatedBeat");
+  }
+  const hasDialogueOverlap = blueprint.shots.some((shot) => {
+    const sorted = [...shot.dialogue].sort((a, b) => a.startMs - b.startMs);
+    for (let i = 1; i < sorted.length; i += 1) {
+      if (sorted[i]!.startMs < sorted[i - 1]!.endMs) return true;
+    }
+    return false;
+  });
+  if (hasDialogueOverlap) warnings.push("dialogueTiming");
+
+  const dialogueTexts = blueprint.shots
+    .flatMap((shot) => shot.dialogue)
+    .map((line) => line.text.trim().toLowerCase());
+  if (dialogueTexts.length > 1 && new Set(dialogueTexts).size < dialogueTexts.length) {
+    warnings.push("dialogueRepeat");
+  }
+
+  const beforeJson = JSON.stringify(blueprint.before ?? {});
+  const afterJson = JSON.stringify(blueprint.after ?? {});
+  if (beforeJson !== afterJson && !blueprint.transition.trim()) {
+    warnings.push("stateChange");
+  }
+  return warnings;
+}
+
+async function persistSceneBlueprintTx(
+  tx: Transaction,
+  params: {
+    ownerId: string;
+    universeId: string;
+    storyId: string;
+    limits: { scenes: number; shots: number };
+    blueprint: SceneBlueprint | AuthoredSceneBlueprint;
+    maxShotDurationMs: number;
+    expectedStoryRevision?: number;
+  },
+) {
+  const { ownerId, universeId, storyId, limits, blueprint, maxShotDurationMs, expectedStoryRevision } = params;
+  const [parent] = await tx
+    .select({ id: stories.id, revision: stories.revision })
+    .from(stories)
+    .where(and(eq(stories.id, storyId), isNull(stories.deletedAt)))
+    .for("update");
+  if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  if (expectedStoryRevision !== undefined && parent.revision !== expectedStoryRevision) {
+    throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+  }
+
+  const [{ usedScenes }] = await tx.select({
+    usedScenes: count(),
+  }).from(scenes).where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)));
+  const [{ maxPos }] = await tx.select({
+    maxPos: max(scenes.position),
+  }).from(scenes).where(eq(scenes.storyId, storyId));
+  enforceCount(usedScenes, limits.scenes);
+
+  if (blueprint.shots.length > limits.shots) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+
+  if (blueprint.locationVersionId) {
+    await assertApprovedReference(tx, universeId, "location", blueprint.locationVersionId);
+  }
+
+  const uniqueCharVersions = [...new Set(
+    blueprint.shots.flatMap((shot) => [shot.characterVersionId, ...(shot.castVersionIds ?? [])]).filter((v): v is string => Boolean(v)),
+  )];
+  for (const charVersionId of uniqueCharVersions) {
+    await assertApprovedReference(tx, universeId, "character", charVersionId);
+  }
+
+  // Inherit unresolved state from previous scene & resolve character voice profiles
+  const [[prevScene], charVoiceRows] = await Promise.all([
+    tx
+      .select({ after: scenes.after })
+      .from(scenes)
+      .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)))
+      .orderBy(desc(scenes.position))
+      .limit(1),
+    uniqueCharVersions.length > 0
+      ? tx
+          .select({
+            versionId: characterVersions.id,
+            name: characters.name,
+            profile: characterVersions.profile,
+            linkedCode: voiceProfiles.code,
+            linkedVersion: voiceProfileVersions.version,
+            linkedVersionId: voiceProfileVersions.id,
+          })
+          .from(characterVersions)
+          .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+          .leftJoin(voiceProfiles, eq(voiceProfiles.id, characters.voiceProfileId))
+          .leftJoin(voiceProfileVersions, and(eq(voiceProfileVersions.id, voiceProfiles.activeVersionId), isNotNull(voiceProfileVersions.approvedAt)))
+          .where(inArray(characterVersions.id, uniqueCharVersions))
+      : Promise.resolve([]),
+  ]);
+  const inheritedBefore = computeInheritedSceneState(prevScene?.after, blueprint.before).effectiveBefore;
+  const cutGrammar = "cutGrammar" in blueprint ? blueprint.cutGrammar : "continuous";
+
+  const [createdScene] = await tx.insert(scenes).values({
+    storyId,
+    position: (maxPos ?? 0) + 1,
+    title: blueprint.title,
+    summary: blueprint.summary,
+    locationVersionId: blueprint.locationVersionId,
+    cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+    cameraAngle: blueprint.cameraAngle ?? null,
+    before: inheritedBefore,
+    after: blueprint.after,
+    transition: blueprint.transition,
+    continuitySnapshot: { cutGrammar, audioPreLapMs: 0 },
+  }).returning({ id: scenes.id, title: scenes.title });
+
+  const createdShotIds: string[] = [];
+  for (let i = 0; i < blueprint.shots.length; i += 1) {
+    const shot = blueprint.shots[i]!;
+    const clampedDurationMs = Math.max(1000, Math.min(maxShotDurationMs, shot.durationMs));
+    const [createdShot] = await tx.insert(shots).values({
+      sceneId: createdScene.id,
+      position: i + 1,
+      title: shot.title,
+      action: shot.action,
+      visualPrompt: shot.visualPrompt?.trim() ?? "",
+      camera: shot.camera,
+      durationMs: clampedDurationMs,
+      characterVersionId: shot.characterVersionId,
+      production: {
+        status: "draft",
+        cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+        cameraAngle: shot.cameraAngle ?? blueprint.cameraAngle ?? undefined,
+        cameraMovement: shot.cameraMovement ?? undefined,
+        cameraLens: shot.cameraLens ?? undefined,
+        screenDirection: shot.screenDirection,
+        castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))],
+      },
+    }).returning({ id: shots.id });
+    createdShotIds.push(createdShot.id);
+
+    for (const line of shot.dialogue) {
+      const shotCast = [shot.characterVersionId, ...(shot.castVersionIds ?? [])];
+      const matches = charVoiceRows.filter((row) => shotCast.includes(row.versionId)
+        && row.name.trim().toLowerCase() === line.speaker.trim().toLowerCase());
+      const match = matches.length === 1 ? matches[0] : undefined;
+      const speakerVoice = match ? {
+        code: match.linkedVersionId && match.linkedCode ? match.linkedCode : match.profile?.voiceProfileCode?.trim() || "default",
+        version: match.linkedVersion ?? match.profile?.voiceProfileVersion ?? 1,
+        versionId: match.linkedVersionId,
+      } : undefined;
+      await tx.insert(dialogueLines).values({
+        storyId,
+        shotId: createdShot.id,
+        speaker: line.speaker,
+        text: line.text,
+        spokenLanguage: line.spokenLanguage,
+        voiceProfileCode: speakerVoice?.code ?? "default",
+        voiceProfileVersion: speakerVoice?.version ?? 1,
+        voiceProfileVersionId: speakerVoice?.versionId ?? null,
+        startMs: line.startMs,
+        endMs: line.endMs,
+      });
+    }
+  }
+
+  const nextRevision = parent.revision + 1;
+  await tx.update(stories)
+    .set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() })
+    .where(eq(stories.id, storyId));
+
+  await recordStorySnapshot(tx, {
+    storyId,
+    actorUserId: ownerId,
+    changeType: "scene_created",
+    summary: blueprint.title.slice(0, 120),
+  });
+
+  return {
+    sceneId: createdScene.id,
+    title: createdScene.title,
+    shotIds: createdShotIds,
+    storyRevision: nextRevision,
+  };
+}
+
 export async function commitGeneratedScene(
   ownerId: string,
   storyId: string,
@@ -344,140 +551,51 @@ export async function commitGeneratedScene(
     if (!limits.aiSceneGenerator) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const [parent] = await tx.select({ id: stories.id }).from(stories)
-      .where(and(eq(stories.id, storyId), isNull(stories.deletedAt)));
-    if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-
-    const [{ usedScenes }] = await tx.select({
-      usedScenes: count(),
-    }).from(scenes).where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)));
-    const [{ maxPos }] = await tx.select({
-      maxPos: max(scenes.position),
-    }).from(scenes).where(eq(scenes.storyId, storyId));
-    enforceCount(usedScenes, limits.scenes);
-
-    if (blueprint.shots.length > limits.shots) {
-      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    }
-
-    if (blueprint.locationVersionId) {
-      await assertApprovedReference(tx, story.universeId, "location", blueprint.locationVersionId);
-    }
-
-    const uniqueCharVersions = [...new Set(
-      blueprint.shots.flatMap((shot) => [shot.characterVersionId, ...(shot.castVersionIds ?? [])]).filter((v): v is string => Boolean(v)),
-    )];
-    for (const charVersionId of uniqueCharVersions) {
-      await assertApprovedReference(tx, story.universeId, "character", charVersionId);
-    }
-
-    // Inherit unresolved state from previous scene & resolve character voice profiles
-    const [[prevScene], charVoiceRows] = await Promise.all([
-      tx
-        .select({ after: scenes.after })
-        .from(scenes)
-        .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)))
-        .orderBy(desc(scenes.position))
-        .limit(1),
-      uniqueCharVersions.length > 0
-        ? tx
-            .select({
-              versionId: characterVersions.id,
-              name: characters.name,
-              profile: characterVersions.profile,
-              linkedCode: voiceProfiles.code,
-              linkedVersion: voiceProfileVersions.version,
-              linkedVersionId: voiceProfileVersions.id,
-            })
-            .from(characterVersions)
-            .innerJoin(characters, eq(characters.id, characterVersions.characterId))
-            .leftJoin(voiceProfiles, eq(voiceProfiles.id, characters.voiceProfileId))
-            .leftJoin(voiceProfileVersions, and(eq(voiceProfileVersions.id, voiceProfiles.activeVersionId), isNotNull(voiceProfileVersions.approvedAt)))
-            .where(inArray(characterVersions.id, uniqueCharVersions))
-        : Promise.resolve([]),
-    ]);
-    const inheritedBefore = computeInheritedSceneState(prevScene?.after, blueprint.before).effectiveBefore;
-
-    const [createdScene] = await tx.insert(scenes).values({
+    const persisted = await persistSceneBlueprintTx(tx, {
+      ownerId,
+      universeId: story.universeId,
       storyId,
-      position: (maxPos ?? 0) + 1,
-      title: blueprint.title,
-      summary: blueprint.summary,
-      locationVersionId: blueprint.locationVersionId,
-      cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
-      cameraAngle: blueprint.cameraAngle ?? null,
-      before: inheritedBefore,
-      after: blueprint.after,
-      transition: blueprint.transition,
-      continuitySnapshot: { cutGrammar: "continuous", audioPreLapMs: 0 },
-    }).returning({ id: scenes.id, title: scenes.title });
-
-    const createdShotIds: string[] = [];
-    for (let i = 0; i < blueprint.shots.length; i += 1) {
-      const shot = blueprint.shots[i];
-      const clampedDurationMs = Math.max(1000, Math.min(10_000, shot.durationMs));
-      const [createdShot] = await tx.insert(shots).values({
-        sceneId: createdScene.id,
-        position: i + 1,
-        title: shot.title,
-        action: shot.action,
-        visualPrompt: shot.visualPrompt?.trim() ?? "",
-        camera: shot.camera,
-        durationMs: clampedDurationMs,
-        characterVersionId: shot.characterVersionId,
-        production: {
-          status: "draft",
-          cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
-          cameraAngle: shot.cameraAngle ?? blueprint.cameraAngle ?? undefined,
-          cameraMovement: shot.cameraMovement ?? undefined,
-          cameraLens: shot.cameraLens ?? undefined,
-          screenDirection: shot.screenDirection,
-          castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))],
-        },
-      }).returning({ id: shots.id });
-      createdShotIds.push(createdShot.id);
-
-      for (const line of shot.dialogue) {
-        const shotCast = [shot.characterVersionId, ...(shot.castVersionIds ?? [])];
-        const matches = charVoiceRows.filter((row) => shotCast.includes(row.versionId)
-          && row.name.trim().toLowerCase() === line.speaker.trim().toLowerCase());
-        const match = matches.length === 1 ? matches[0] : undefined;
-        const speakerVoice = match ? {
-          code: match.linkedVersionId && match.linkedCode ? match.linkedCode : match.profile?.voiceProfileCode?.trim() || "default",
-          version: match.linkedVersion ?? match.profile?.voiceProfileVersion ?? 1,
-          versionId: match.linkedVersionId,
-        } : undefined;
-        await tx.insert(dialogueLines).values({
-          storyId,
-          shotId: createdShot.id,
-          speaker: line.speaker,
-          text: line.text,
-          spokenLanguage: line.spokenLanguage,
-          voiceProfileCode: speakerVoice?.code ?? "default",
-          voiceProfileVersion: speakerVoice?.version ?? 1,
-          voiceProfileVersionId: speakerVoice?.versionId ?? null,
-          startMs: line.startMs,
-          endMs: line.endMs,
-        });
-      }
-    }
-
-    await tx.update(stories)
-      .set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() })
-      .where(eq(stories.id, storyId));
-
-    await recordStorySnapshot(tx, {
-      storyId,
-      actorUserId: ownerId,
-      changeType: "scene_created",
-      summary: blueprint.title.slice(0, 120),
+      limits,
+      blueprint,
+      maxShotDurationMs: 10_000,
     });
-
-    const applied = { sceneId: createdScene.id, title: createdScene.title, shotIds: createdShotIds };
+    const applied = { sceneId: persisted.sceneId, title: persisted.title, shotIds: persisted.shotIds };
     if (input.jobId && result) await tx.update(generationJobs).set({ result: { ...result, applied } })
       .where(eq(generationJobs.id, input.jobId));
     return applied;
   }, true);
+}
+
+/**
+ * Atomic 0-credit, 0-server-LLM scene commit for client/user-authored blueprints (e.g. MCP BYOB).
+ * Enforces standard scene/shot plan caps, approved references, state inheritance, and optional
+ * optimistic story revision checking without requiring server LLM entitlements (`aiSceneGenerator`).
+ */
+export async function commitAuthoredScene(
+  ownerId: string,
+  storyId: string,
+  input: AuthoredSceneCommitInput,
+) {
+  const story = await getStory(ownerId, storyId);
+  const { blueprint, expectedStoryRevision } = input;
+  const qualityWarnings = collectAuthoredSceneWarnings(blueprint);
+
+  const persisted = await editUniverseContent(ownerId, story.universeId, async (tx, limits) =>
+    persistSceneBlueprintTx(tx, {
+      ownerId,
+      universeId: story.universeId,
+      storyId,
+      limits,
+      blueprint,
+      maxShotDurationMs: 30_000,
+      expectedStoryRevision,
+    }),
+  true);
+
+  return {
+    ...persisted,
+    qualityWarnings,
+  };
 }
 
 export async function listUniverseGenerationJobs(ownerId: string, universeId: string, limit = 20) {

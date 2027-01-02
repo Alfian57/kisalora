@@ -249,7 +249,11 @@ export function ProviderCredentialsCard({
                     <p className={styles.cardSubtext}>
                       {isId ? "Prioritas" : "Priority"} {item.priority}
                       {item.credentialMetadata.projectId ? ` · Project: ${item.credentialMetadata.projectId}` : ""}
-                      {item.cachedRemainingCredits !== null ? ` · ${item.cachedRemainingCredits.toLocaleString()} cr` : ""}
+                      {provider === "nexabot" && item.cachedTier
+                        ? ` · ${item.cachedTier}`
+                        : item.cachedRemainingCredits !== null
+                          ? ` · ${item.cachedRemainingCredits.toLocaleString()} cr`
+                          : ""}
                       {item.lastUsedAt ? ` · ${isId ? "Dipakai" : "Used"} ${formatAppDateTime(item.lastUsedAt, isId ? "id" : "en")}` : ""}
                     </p>
                   </div>
@@ -414,7 +418,7 @@ export function ProviderCredentialsCard({
                 maxLength={512}
                 autoComplete="off"
                 disabled={adding}
-                placeholder="sk_..."
+                placeholder={provider === "nexabot" ? "nxb_..." : "sk_..."}
                 showLabel={showSecretLabel}
                 hideLabel={hideSecretLabel}
                 value={secret}

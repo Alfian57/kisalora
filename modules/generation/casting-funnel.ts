@@ -1,11 +1,9 @@
 import "server-only";
-import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
-  generationQuotes,
   stories,
   storedImages,
   universes,
@@ -16,19 +14,25 @@ import { ORGANIC_REALISM_DIRECTIVE } from "@/modules/ai/model-prompt-skills";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
 } from "@/modules/generation/budget";
-import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { selectCharacterImageModel } from "@/modules/generation/character-slot";
 import { moderateContent, ModerationError } from "@/modules/generation/moderation";
+import { isLlmSupportedProvider } from "@/modules/generation/model-registry";
+import {
+  DEFAULT_VISION_LLM_PRIORITY,
+  resolveAvailableModel,
+} from "@/modules/generation/provider-availability";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import {
   extractJsonObject,
   generateLlmCompletion,
   getLlmProviderMode,
 } from "@/modules/generation/providers/llm";
-import { createQuote, submitJob } from "@/modules/generation/service";
+import { createQuote, listModels, submitJob } from "@/modules/generation/service";
 import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { editUniverseContent } from "@/modules/universe/service";
@@ -158,14 +162,27 @@ export async function generateCharacterCastingFunnel(
     input.organicRealism ? ORGANIC_REALISM_DIRECTIVE : "",
   ].filter(Boolean);
 
+  const [enabledModels, effective] = await Promise.all([
+    listModels(db),
+    db.transaction((tx) => readEffectivePlan(tx, actorId)),
+  ]);
+  const preferredFunnelModel = referenceVersionIds.length > 0 ? "image-wan-standard" : "image-draft";
+  const chosenModel = selectCharacterImageModel(
+    enabledModels,
+    effective.limits.allowedModelCodes,
+    referenceVersionIds.length,
+    preferredFunnelModel,
+    referenceVersionIds.length > 0,
+  );
+  const maxFunnelRefs = chosenModel.capabilities.maxReferences ?? 0;
+  const effectiveFunnelRefs = maxFunnelRefs > 0 ? referenceVersionIds.slice(0, maxFunnelRefs) : [];
+
   const quote = await createQuote(db, actorId, {
     universeId,
-    // Z-Image Turbo (`image-draft`) is text-to-image only (maxReferences: 0).
-    // When a Master Style Anchor reference is attached, use Wan 2.7 Image (`image-wan-standard`, Explorer-allowed, 2K sheet).
-    modelCode: referenceVersionIds.length > 0 ? "image-wan-standard" : "image-draft",
+    modelCode: chosenModel.code,
     kind: "image",
     providerProcessingAccepted: input.providerProcessingAccepted,
-    referenceVersionIds,
+    referenceVersionIds: effectiveFunnelRefs,
     referenceSelection: "manual",
     parameters: {
       feature: "character",
@@ -265,12 +282,26 @@ export async function generateSupportingCastLineup(
     .join(" ")
     .slice(0, 2400);
 
+  const [enabledModels, effective] = await Promise.all([
+    listModels(db),
+    db.transaction((tx) => readEffectivePlan(tx, actorId)),
+  ]);
+  const chosenLineupModel = selectCharacterImageModel(
+    enabledModels,
+    effective.limits.allowedModelCodes,
+    verifiedRefs.length,
+    "image-wan-standard",
+    true,
+  );
+  const maxLineupRefs = chosenLineupModel.capabilities.maxReferences ?? 0;
+  const effectiveLineupRefs = maxLineupRefs > 0 ? verifiedRefs.slice(0, maxLineupRefs) : [];
+
   const quote = await createQuote(db, actorId, {
     universeId,
-    modelCode: "image-wan-standard",
+    modelCode: chosenLineupModel.code,
     kind: "image",
     providerProcessingAccepted: input.providerProcessingAccepted,
-    referenceVersionIds: verifiedRefs,
+    referenceVersionIds: effectiveLineupRefs,
     referenceSelection: "manual",
     parameters: {
       feature: "character",
@@ -420,30 +451,8 @@ export async function translateStoryboardSketchToShots(
   });
 
   const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
-  const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-    db
-      .select({ quoteLlm: count() })
-      .from(generationQuotes)
-      .where(
-        and(
-          eq(generationQuotes.ownerUserId, story.ownerUserId),
-          eq(generationQuotes.kind, "llm"),
-          gte(generationQuotes.createdAt, periodStart),
-        ),
-      ),
-    db
-      .select({ directLlm: count() })
-      .from(aiProviderSpendLedger)
-      .where(
-        and(
-          eq(aiProviderSpendLedger.ownerUserId, story.ownerUserId),
-          inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
-          inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-          gte(aiProviderSpendLedger.createdAt, periodStart),
-        ),
-      ),
-  ]);
-  if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+  const usedLlm = await countMonthlyLlmUsage(db, story.ownerUserId, periodStart);
+  if (usedLlm >= effective.limits.monthlyLlmCalls) {
     throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
   }
 
@@ -471,6 +480,16 @@ export async function translateStoryboardSketchToShots(
     throw new ApiError(422, "INVALID_IMAGE", "errors.invalidImage");
   }
 
+  const visionModel = await resolveAvailableModel(db, {
+    kind: "llm",
+    preferredCodes: DEFAULT_VISION_LLM_PRIORITY,
+    predicate: (m) => m.capabilities.supportsVision === true,
+    ignoreGenerationOff: true,
+  });
+  if (!visionModel || !isLlmSupportedProvider(visionModel.provider)) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+
   const llmMode = getLlmProviderMode();
   if (llmMode === "live" && input.providerProcessingAccepted !== true) {
     throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
@@ -490,27 +509,27 @@ export async function translateStoryboardSketchToShots(
     );
     return {
       mode: "mock" as const,
+      modelCode: visionModel.code,
       storyId: story.id,
       sketchDimensions: { width, height },
       ...mock,
     };
   }
 
-  const visionEntry = getModelRegistryEntry("llm-gemini-flash-lite");
-  const providerCfg = await getEffectiveProviderConfig(db, "vertex");
+  const providerCfg = await getEffectiveProviderConfig(db, visionModel.provider);
   const estimatedCost = llmBudgetQuote(
-    visionEntry?.estimatedCostMicroUsd ?? 2500,
+    visionModel.estimatedCostMicroUsd || 2500,
     1,
-    "vertex",
+    visionModel.provider,
     providerCfg.maxJobMicroUsd,
   );
   const { spendId } = await db.transaction((tx) =>
     reserveProviderSpend(tx, {
-      provider: "vertex",
+      provider: visionModel.provider,
       ownerUserId: story.ownerUserId,
       feature: "sketch_to_shots",
-      modelCode: "llm-gemini-flash-lite",
-      modelVersion: 1,
+      modelCode: visionModel.code,
+      modelVersion: visionModel.version,
       estimatedMicroUsd: estimatedCost,
       now,
     }),
@@ -530,12 +549,18 @@ export async function translateStoryboardSketchToShots(
     const completion = await generateLlmCompletion(
       {
         db,
-        modelCode: "llm-gemini-flash-lite",
-        provider: "vertex",
-        endpoint: visionEntry?.endpoint ?? "gemini-3.5-flash-lite",
+        modelCode: visionModel.code,
+        provider: visionModel.provider,
+        endpoint: visionModel.endpoint,
         jsonMode: true,
         maxOutputTokens: 900,
         temperature: 0.2,
+        logContext: {
+          feature: "sketch_to_shots",
+          ownerUserId: story.ownerUserId,
+          estimatedCostMicroUsd: estimatedCost,
+          processSource: "web",
+        },
         messages: [
           {
             role: "user",
@@ -548,7 +573,7 @@ export async function translateStoryboardSketchToShots(
     );
 
     const parsed = sketchTranslationResponseSchema.parse(extractJsonObject(completion.text));
-    const actualMicroUsd = calculateLlmActualMicroUsd("llm-gemini-flash-lite", completion.usage);
+    const actualMicroUsd = calculateLlmActualMicroUsd(visionModel.code, completion.usage);
     await commitProviderSpendById(db, spendId, {
       actualMicroUsd,
       inputTokens: completion.usage?.inputTokens,
@@ -557,6 +582,7 @@ export async function translateStoryboardSketchToShots(
 
     return {
       mode: "vision_llm" as const,
+      modelCode: visionModel.code,
       storyId: story.id,
       sketchDimensions: { width, height },
       ...parsed,

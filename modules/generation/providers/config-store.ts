@@ -87,6 +87,12 @@ export const elevenlabsEndpointConfigInput = z.strictObject({
   webhookEnabled: z.boolean().optional(),
 });
 
+export const NEXABOT_PLAN_MODES = ["auto", "credits", "api_unlimited", "muse_api_unlimited"] as const;
+
+export const nexabotEndpointConfigInput = z.strictObject({
+  nexabotPlanMode: z.enum(NEXABOT_PLAN_MODES).optional(),
+});
+
 export const updateProviderConfigInput = z.strictObject({
   enabled: z.boolean().optional(),
   endpointConfig: z.record(z.string(), z.unknown()).optional(),
@@ -117,16 +123,19 @@ function parsePositiveEnvInt(name: string): number | null {
   return Number.isSafeInteger(num) && num > 0 && num <= 100_000_000_000 ? num : null;
 }
 
+const ENV_BUDGET_PREFIX: Readonly<Record<ActiveAiProvider, string>> = {
+  elevenlabs: "ELEVENLABS",
+  vertex: "VERTEX",
+  alibaba: "ALIBABA",
+  nexabot: "NEXABOT",
+};
+
 export function getEnvBudgetDefaults(provider: ActiveAiProvider): {
   maxJobMicroUsd: number | null;
   dailyBudgetMicroUsd: number | null;
   monthlyBudgetMicroUsd: number | null;
 } {
-  const prefix = provider === "elevenlabs"
-    ? "ELEVENLABS"
-    : provider === "vertex"
-      ? "VERTEX"
-      : "ALIBABA";
+  const prefix = ENV_BUDGET_PREFIX[provider];
   return {
     maxJobMicroUsd: parsePositiveEnvInt(`${prefix}_MAX_JOB_MICRO_USD`),
     dailyBudgetMicroUsd: parsePositiveEnvInt(`${prefix}_DAILY_BUDGET_MICRO_USD`),
@@ -166,6 +175,17 @@ export function defaultProviderSeed(provider: ActiveAiProvider): {
       },
     };
   }
+  if (provider === "nexabot") {
+    return {
+      provider: "nexabot",
+      enabled: false,
+      billingMode: "credit_pool",
+      region: "id",
+      endpointConfig: {
+        nexabotPlanMode: "auto",
+      },
+    };
+  }
   return {
     provider: "elevenlabs",
     enabled: true,
@@ -198,6 +218,8 @@ function mergeWithEnvDefaults(
     if (!mergedEndpoint.endpointMode) {
       mergedEndpoint.endpointMode = mergedEndpoint.workspaceId ? "workspace_maas" : "dashscope_intl";
     }
+  } else if (provider === "nexabot") {
+    if (!mergedEndpoint.nexabotPlanMode) mergedEndpoint.nexabotPlanMode = "auto";
   } else {
     if (!mergedEndpoint.dataResidency) mergedEndpoint.dataResidency = "global";
     if (mergedEndpoint.webhookEnabled === undefined) {
@@ -244,6 +266,23 @@ function hydrateProviderConfig(raw: SerializedProviderConfig): EffectiveProvider
 
 function isTransactionHandle(db: Database | Transaction): boolean {
   return typeof (db as unknown as { rollback?: unknown }).rollback === "function";
+}
+
+/**
+ * Bypasses L1/Redis caches to read the authoritative `enabled` bit directly from PostgreSQL.
+ * Used by background workers right before upstream provider dispatch so an Admin kill-switch
+ * takes effect immediately across separate web and worker processes even without Redis.
+ */
+export async function getFreshProviderEnabled(
+  db: Database | Transaction,
+  provider: ActiveAiProvider,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ enabled: aiProviderConfigs.enabled })
+    .from(aiProviderConfigs)
+    .where(eq(aiProviderConfigs.provider, provider))
+    .limit(1);
+  return row?.enabled ?? defaultProviderSeed(provider).enabled;
 }
 
 export async function getEffectiveProviderConfig(
@@ -358,6 +397,13 @@ export function validateProviderEndpointPatch(
     return { endpointConfig: next, region: next.region ?? "ap-southeast-1" };
   }
 
+  if (provider === "nexabot") {
+    const parsed = nexabotEndpointConfigInput.parse(rawPatch);
+    const next: ProviderEndpointConfig = { ...existing };
+    if (parsed.nexabotPlanMode !== undefined) next.nexabotPlanMode = parsed.nexabotPlanMode;
+    return { endpointConfig: next, region: "id" };
+  }
+
   const parsed = elevenlabsEndpointConfigInput.parse(rawPatch);
   const next: ProviderEndpointConfig = { ...existing };
   if (parsed.dataResidency !== undefined) next.dataResidency = parsed.dataResidency;
@@ -457,7 +503,12 @@ export async function updateProviderConfig(
     return after;
   });
 
-  await invalidateCacheTags([CacheTag.aiProviders, CacheTag.aiProvider(provider), CacheTag.aiModels]);
+  await invalidateCacheTags([
+    CacheTag.aiProviders,
+    CacheTag.aiProvider(provider),
+    CacheTag.aiModels,
+    CacheTag.supportSettings,
+  ]);
   return saved;
 }
 
@@ -513,7 +564,8 @@ export async function recordProviderHealthCheck(
 export function providerAuditEntityId(provider: ActiveAiProvider): string {
   if (provider === "elevenlabs") return "00000000-0000-4000-8000-00000000a101";
   if (provider === "vertex") return "00000000-0000-4000-8000-00000000a102";
-  return "00000000-0000-4000-8000-00000000a103";
+  if (provider === "alibaba") return "00000000-0000-4000-8000-00000000a103";
+  return "00000000-0000-4000-8000-00000000a104";
 }
 
 // ── Anti-SSRF Official Base URL Builders (Never accept arbitrary raw URLs from Admin) ──
@@ -558,4 +610,12 @@ export function buildElevenLabsApiBaseUrl(config: ProviderEndpointConfig): strin
   if (config.dataResidency === "eu") return "https://api.eu.residency.elevenlabs.io";
   if (config.dataResidency === "in") return "https://api.in.residency.elevenlabs.io";
   return "https://api.elevenlabs.io";
+}
+
+export function buildNexabotApiBaseUrl(): string {
+  const envOverride = process.env.NEXABOT_BASE_URL?.trim();
+  if (envOverride && process.env.NODE_ENV !== "production") {
+    return envOverride.replace(/\/+$/, "");
+  }
+  return "https://nexabot.id";
 }

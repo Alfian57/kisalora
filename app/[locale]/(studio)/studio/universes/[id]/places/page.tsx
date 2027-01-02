@@ -11,7 +11,7 @@ export const instant = false;
 
 export default async function PlacesPage({ params }: PageProps<"/[locale]/studio/universes/[id]/places">) {
   const [{ id }, t] = await Promise.all([params, getTranslations("studio")]);
-  const { ownerId, path, isOwner, editable, creativeConfig, refs, stories, images, plan, provider } = await referenceData(id);
+  const { ownerId, path, isOwner, editable, creativeConfig, refs, stories, images, plan, provider, aiCapabilities } = await referenceData(id);
   const [connections, universeConnections] = await Promise.all([
     listLocationConnections(ownerId, id),
     getUniverseConnections(ownerId, id, path),
@@ -66,6 +66,7 @@ export default async function PlacesPage({ params }: PageProps<"/[locale]/studio
         planCode={plan.code}
         limits={plan.limits}
         provider={provider}
+        aiCapabilities={aiCapabilities}
       />
     </Suspense>
   );

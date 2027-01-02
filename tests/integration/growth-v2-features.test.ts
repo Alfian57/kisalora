@@ -319,7 +319,7 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     const creatorUser = await fixture(db);
     await grantPlan(db, creatorUser.account.id, "creator");
 
-    // Explorer purchases Starter Boost Top-Up Pack ("small": 300 cr for $9.99) — allowed for ALL plans!
+    // Explorer purchases Starter Boost Top-Up Pack ("small": 500 cr for $9.99) — allowed for ALL plans!
     const topupIntent = await createCheckout(
       db,
       explorerUser.account.id,
@@ -327,14 +327,14 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
       `exp-topup-${randomUUID()}`,
     );
     expect(topupIntent.priceCents).toBe(999);
-    expect(topupIntent.credits).toBe(300);
+    expect(topupIntent.credits).toBe(500);
     await simulateCheckout(db, explorerUser.account.id, topupIntent.id, "confirm");
 
-    // Give Explorer 10 remaining WELCOME credits, and Creator 200 SUBSCRIPTION + 300 TOPUP credits
+    // Give Explorer 10 remaining WELCOME credits, and Creator 200 SUBSCRIPTION + 500 TOPUP credits
     await db.transaction(async (tx) => {
       await grantCredit(tx, explorerUser.account.id, "WELCOME", `wel-${randomUUID()}`, 10, null, "mock");
       await grantCredit(tx, creatorUser.account.id, "SUBSCRIPTION", `sub-${randomUUID()}`, 200, null, "mock");
-      await grantCredit(tx, creatorUser.account.id, "TOPUP", `top-${randomUUID()}`, 300, null, "mock");
+      await grantCredit(tx, creatorUser.account.id, "TOPUP", `top-${randomUUID()}`, 500, null, "mock");
     });
 
     const schedule = await createCreditResetSchedule(db, adminId, {
@@ -359,13 +359,13 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     expect(firstResult.run?.status).toBe("COMPLETED");
     expect(firstResult.run?.replenishedUsers).toBeGreaterThanOrEqual(2);
 
-    // Explorer: had 10 WELCOME + 300 TOPUP -> replenished +20 BONUS_RESET -> total 330 (30 plan + 300 topup!)
+    // Explorer: had 10 WELCOME + 500 TOPUP -> replenished +35 BONUS_RESET -> total 545 (45 plan + 500 topup!)
     const expBal = await db.transaction((tx) => expireAndReadCredit(tx, explorerUser.account.id, new Date()));
-    expect(expBal.available).toBe(330);
+    expect(expBal.available).toBe(545);
 
-    // Creator: had 200 SUBSCRIPTION + 300 TOPUP -> replenished +1200 BONUS_RESET -> total 1700 (1400 plan + 300 topup!)
+    // Creator: had 200 SUBSCRIPTION + 500 TOPUP -> replenished +2000 BONUS_RESET -> total 2700 (2200 plan + 500 topup!)
     const creatorBal = await db.transaction((tx) => expireAndReadCredit(tx, creatorUser.account.id, new Date()));
-    expect(creatorBal.available).toBe(1700);
+    expect(creatorBal.available).toBe(2700);
 
     // Re-running with identical runKey is strictly idempotent (zero duplicate grants!)
     const secondResult = await executeCreditResetSchedule(db, schedule.id, {
@@ -375,7 +375,7 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     expect(secondResult.duplicate).toBe(true);
     expect(secondResult.run?.id).toBe(firstResult.run?.id);
     const expBalAfter = await db.transaction((tx) => expireAndReadCredit(tx, explorerUser.account.id, new Date()));
-    expect(expBalAfter.available).toBe(330);
+    expect(expBalAfter.available).toBe(545);
   });
 
   it("generates Higgsfield trailers, allows unlimited-duration Explorer MP4 exports (720p watermarked), enforces opt-in portfolio media privacy, and runs admin analytics", async () => {

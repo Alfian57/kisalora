@@ -8,7 +8,8 @@ import { Tooltip } from "@/app/studio-tooltip";
 import { getDatabase } from "@/db/client";
 import { locationConnections } from "@/db/schema";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
-import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import { computeAiCapabilityFlags } from "@/modules/generation/provider-availability";
+import { listModels } from "@/modules/generation/service";
 import { ApiError } from "@/lib/http";
 import { mediaIndex } from "@/modules/asset/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -38,7 +39,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const editable = role !== "reviewer" && !universe.archivedAt;
   const owner = editable && role === "owner";
-  const [board, allStories, refs, plan, assets, world, connectionsIndex, locConnections] = await Promise.all([
+  const [board, allStories, refs, plan, assets, world, connectionsIndex, locConnections, activeModels] = await Promise.all([
     readStoryboard(ownerId, storyId).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) notFound();
       throw error;
@@ -50,7 +51,9 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     listWorldRecords(ownerId, id),
     getUniverseConnections(ownerId, id, path),
     getDatabase().select().from(locationConnections).where(eq(locationConnections.universeId, id)),
+    listModels(getDatabase()),
   ]);
+  const aiCapabilities = computeAiCapabilityFlags(activeModels);
   if (board.universeId !== id) notFound();
   const { scenes, ...story } = board;
   const { limits } = plan;
@@ -265,17 +268,24 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         media={assets}
         generator={generation}
         shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration}
+        videoPreviewAllowed={aiCapabilities.video}
         planCode={plan.code}
         voiceMode={voice}
       />
       <ShotAiTools
         universeId={id}
         shotId={shot.id}
+        pictureId={shot.production.pictureId ?? shot.production.previewPictureId ?? null}
+        videoId={shot.production.videoId ?? shot.production.previewVideoId ?? null}
+        faceReferences={active
+          .filter((r) => r.assetType === "image" && Boolean(r.approvedAt))
+          .map((r) => ({ id: r.id, title: r.title || r.originalName || r.id }))}
         dialogueLines={shot.dialogue.map((d) => ({ id: d.id, speaker: d.speaker, text: d.text, audioId: d.audioId }))}
         videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         canGenerate={owner && generationAvailable()}
-        lipSyncAllowed={modelPermittedByContentPolicy("video-lipsync", getGenerationProviderMode() === "live")}
+        dialogueTtsAllowed={aiCapabilities.dialogueTts}
+        lipSyncAllowed={aiCapabilities.lipSync}
         providerMode={getGenerationProviderMode() === "live" ? "live" : "mock"}
         copy={{
           visualConsistency: copy.visualConsistency,
@@ -305,7 +315,9 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
       editorCopy={editor}
       toolbarSlot={toolbarSlot}
       shotStageSlot={shotStageSlot}
-      animaticCanGenerate={owner && generationAvailable() && limits.aiImageGeneration}
+      animaticCanGenerate={owner && generationAvailable() && limits.aiImageGeneration && aiCapabilities.image}
+      dialogueBatchAllowed={owner && generationAvailable() && aiCapabilities.dialogueBatch}
+      sketchToShotsAllowed={owner && generationAvailable() && aiCapabilities.visionLlm}
       providerMode={getGenerationProviderMode() === "live" ? "live" : "mock"}
     />
   );

@@ -12,9 +12,14 @@ import {
   characterHistory,
   characterReferenceSlots,
   characterVersions,
+  creatorProfiles,
+  generationJobs,
+  generationQuotes,
+  portfolioEntries,
   storedImages,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { purgeArchivedAssetTx } from "@/modules/asset/purge";
 import { serveAsset, uploadMedia } from "@/modules/asset/service";
 import { imageFiles } from "@/modules/asset/storage";
 import { exportSelectedAssetsZip } from "@/modules/export/assets-zip";
@@ -24,6 +29,7 @@ import { createQuote, getJob, submitJob } from "@/modules/generation/service";
 import { processGeneration } from "@/modules/generation/worker";
 import { createCharacter, createLocation } from "@/modules/story/references";
 import { createScene, createShot, createStory } from "@/modules/story/service";
+import { searchUniverseEntities } from "@/modules/universe/search";
 import { fixture, startTestDatabase } from "./database";
 
 vi.mock("server-only", () => ({}));
@@ -523,6 +529,142 @@ describe("security, ownership, and media gaps", () => {
         characterVersionId: null,
         production: { pictureId: victimImg.asset.id },
       })).rejects.toMatchObject({ status: 422, code: "INVALID_REFERENCE" });
+    });
+  });
+
+  describe("IT3-05 & IT3-11: asset purge protection and inpaint-mask search exclusion", () => {
+    it("blocks purging archived assets referenced by RECONCILIATION jobs or portfolio cover/showcase video", async () => {
+      const owner = await fixture(setup.db);
+      const now = new Date();
+
+      const [reconAsset] = await setup.db.insert(storedImages).values({
+        ownerUserId: owner.account.id,
+        universeId: owner.project.id,
+        assetType: "image",
+        originalName: "recon-ref.png",
+        mime: "image/png",
+        bytes: 100,
+        sha256: randomUUID().replaceAll("-", "").padEnd(64, "1").slice(0, 64),
+        width: 64,
+        height: 64,
+        readyAt: now,
+        archivedAt: now,
+      }).returning();
+      const [coverAsset] = await setup.db.insert(storedImages).values({
+        ownerUserId: owner.account.id,
+        universeId: owner.project.id,
+        assetType: "image",
+        originalName: "portfolio-cover.png",
+        mime: "image/png",
+        bytes: 100,
+        sha256: randomUUID().replaceAll("-", "").padEnd(64, "2").slice(0, 64),
+        width: 64,
+        height: 64,
+        readyAt: now,
+        archivedAt: now,
+      }).returning();
+      const [showcaseVideo] = await setup.db.insert(storedImages).values({
+        ownerUserId: owner.account.id,
+        universeId: owner.project.id,
+        assetType: "video",
+        originalName: "portfolio-showcase.mp4",
+        mime: "video/mp4",
+        bytes: 200,
+        sha256: randomUUID().replaceAll("-", "").padEnd(64, "3").slice(0, 64),
+        width: 320,
+        height: 180,
+        durationMs: 2000,
+        readyAt: now,
+        archivedAt: now,
+      }).returning();
+
+      const [quote] = await setup.db.insert(generationQuotes).values({
+        ownerUserId: owner.account.id,
+        universeId: owner.project.id,
+        modelCode: "image-draft",
+        modelVersion: 1,
+        kind: "image",
+        providerMode: "mock",
+        prompt: "Keep reference while in reconciliation",
+        credits: 5,
+        estimatedStorageBytes: 1024,
+        referenceId: reconAsset!.id,
+        expiresAt: new Date(Date.now() + 600_000),
+      }).returning();
+      await setup.db.insert(generationJobs).values({
+        ownerUserId: owner.account.id,
+        universeId: owner.project.id,
+        quoteId: quote!.id,
+        provider: "mock",
+        modelCode: "image-draft",
+        modelVersion: 1,
+        status: "RECONCILIATION",
+        idempotencyKey: `it3-purge-recon-${randomUUID()}`,
+      });
+
+      const [profile] = await setup.db.insert(creatorProfiles).values({
+        ownerUserId: owner.account.id,
+        slug: `purge-guard-${owner.account.id.slice(0, 8)}`,
+        displayName: "Purge Guard",
+        bio: "",
+        isPublic: true,
+      }).returning();
+      await setup.db.insert(portfolioEntries).values({
+        profileId: profile!.id,
+        universeId: owner.project.id,
+        slug: "guarded-entry",
+        title: "Guarded Entry",
+        preview: "Protects cover and showcase video",
+        published: true,
+        coverAssetId: coverAsset!.id,
+        showcaseVideoAssetId: showcaseVideo!.id,
+        galleryAssetIds: [],
+      });
+
+      const [r1, r2, r3] = await setup.db.transaction(async (tx) => [
+        await purgeArchivedAssetTx(tx, { id: reconAsset!.id, universeId: owner.project.id, ownerUserId: owner.account.id }),
+        await purgeArchivedAssetTx(tx, { id: coverAsset!.id, universeId: owner.project.id, ownerUserId: owner.account.id }),
+        await purgeArchivedAssetTx(tx, { id: showcaseVideo!.id, universeId: owner.project.id, ownerUserId: owner.account.id }),
+      ]);
+      expect([r1, r2, r3]).toEqual([false, false, false]);
+    });
+
+    it("excludes internal inpaint-mask assets from universe search results", async () => {
+      const owner = await fixture(setup.db);
+      const now = new Date();
+      await setup.db.insert(storedImages).values([
+        {
+          ownerUserId: owner.account.id,
+          universeId: owner.project.id,
+          assetType: "image",
+          originalName: "forest-hero.png",
+          title: "Searchable Lantern Hero",
+          tags: ["hero"],
+          mime: "image/png",
+          bytes: 120,
+          sha256: randomUUID().replaceAll("-", "").padEnd(64, "4").slice(0, 64),
+          width: 64,
+          height: 64,
+          readyAt: now,
+        },
+        {
+          ownerUserId: owner.account.id,
+          universeId: owner.project.id,
+          assetType: "image",
+          originalName: "lantern-mask.png",
+          title: "Searchable Lantern Mask",
+          tags: ["inpaint-mask"],
+          mime: "image/png",
+          bytes: 120,
+          sha256: randomUUID().replaceAll("-", "").padEnd(64, "5").slice(0, 64),
+          width: 64,
+          height: 64,
+          readyAt: now,
+        },
+      ]);
+
+      const result = await searchUniverseEntities(owner.account.id, owner.project.id, "en", "Searchable Lantern");
+      expect(result.assets.map((a) => a.title)).toEqual(["Searchable Lantern Hero"]);
     });
   });
 });

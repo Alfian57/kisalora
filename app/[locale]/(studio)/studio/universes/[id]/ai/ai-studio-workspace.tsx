@@ -12,6 +12,7 @@ import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
 import { parsePageParam } from "@/lib/pagination";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses } from "@/modules/generation/contracts";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { ResizableColumns } from "../resizable-panels";
@@ -33,7 +34,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "openrouter" | "direct";
+  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "nexabot" | "openrouter" | "direct";
   createdAt: string;
   approvedAt: string | null;
   cancelRequestedAt: string | null;
@@ -55,6 +56,8 @@ type Props = {
     availableCredits: number;
     planCode: string;
     limits: PlanLimits;
+    models?: Array<{ code: string }>;
+    capabilities?: AiCapabilityFlags;
   };
   characters: ContextEntityItem[];
   places: ContextEntityItem[];
@@ -290,6 +293,7 @@ export function AiStudioWorkspace({
                 editable={editable}
                 images={images}
                 fixedKind={tab === "voice" ? "audio" : tab}
+                promptExpandAvailable={status.capabilities?.promptExpand ?? true}
                 externalPrompt={promptDraft}
                 externalReferences={activeRefsForTab}
                 onPromptChange={setPromptDraft}
@@ -312,6 +316,7 @@ export function AiStudioWorkspace({
                 audios={audios}
                 voiceOptions={voiceOptions}
                 restrictedMediaAllowed={status.restrictedMediaAllowed}
+                availableModelCodes={status.models?.map((m) => m.code)}
                 onJobCreated={() => { void refreshQueue(); }}
               />
             )}
@@ -411,7 +416,9 @@ function JobCard({
               ? "Vertex AI"
               : job.provider === "alibaba"
                 ? "Alibaba Model Studio"
-                : "LLM"} · {job.creditAmount} cr
+                : job.provider === "nexabot"
+                  ? "NexaBot"
+                  : "LLM"} · {job.creditAmount} cr
       </small>
       {!terminalStatuses.has(job.status) && (
         <div className={css.jobMedia}>

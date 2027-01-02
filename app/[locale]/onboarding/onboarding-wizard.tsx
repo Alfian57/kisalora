@@ -39,20 +39,20 @@ export function OnboardingWizard({
   initialLocale: "en" | "id";
   initialGoal: OnboardingGoal | null;
 }) {
-  const [goal, setGoal] = useState<OnboardingGoal>(initialGoal ?? "story");
+  const [goal, setGoal] = useState<OnboardingGoal>(initialGoal ?? "short_video");
   const [discoverySource, setDiscoverySource] = useState<OnboardingDiscoverySource>("youtube");
   const [discoverySourceDetail, setDiscoverySourceDetail] = useState("");
   const [creatorRole, setCreatorRole] = useState<OnboardingCreatorRole>("solo_creator");
-  const [experienceLevel, setExperienceLevel] = useState<OnboardingExperienceLevel>("beginner");
+  const [experienceLevel, setExperienceLevel] = useState<OnboardingExperienceLevel>("intermediate");
   const [primaryFormat, setPrimaryFormat] = useState<OnboardingPrimaryFormat>("vertical_shorts");
   const [teamSize, setTeamSize] = useState<OnboardingTeamSize>("solo");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const cards: Array<{ id: OnboardingGoal; image: string; title: string; desc: string }> = [
-    { id: "story", image: "/marketing/onboarding/story.webp", title: copy.goalStoryTitle, desc: copy.goalStoryDesc },
     { id: "short_video", image: "/marketing/onboarding/video.webp", title: copy.goalVideoTitle, desc: copy.goalVideoDesc },
     { id: "characters", image: "/marketing/onboarding/characters.webp", title: copy.goalCharactersTitle, desc: copy.goalCharactersDesc },
+    { id: "story", image: "/marketing/onboarding/story.webp", title: copy.goalStoryTitle, desc: copy.goalStoryDesc },
   ];
 
   async function finish(action: "sample" | "skip") {

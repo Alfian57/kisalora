@@ -257,4 +257,38 @@ describe("database migrations upgrade integrity and schema parity", () => {
       await setup.close();
     }
   });
+
+  it("expands default Explorer & Starter v1 quotas in 0028 while preserving custom admin overrides", async () => {
+    await withDisposableDb(async ({ db, dir }) => {
+      await applyMigrationsUpTo(db, dir, "0027_face_only_reference_slot");
+      await db.execute(sql`
+        INSERT INTO plans (code, version, currency, price_cents, annual_price_cents, active, limits)
+        VALUES
+          ('explorer', 1, 'USD', 0, 0, true, '{"universes":1,"characters":3,"locations":3,"stories":1,"storageBytes":250000000}'::jsonb),
+          ('starter', 1, 'USD', 1299, 11988, true, '{"universes":3,"characters":10,"locations":10,"stories":5,"storageBytes":2000000000}'::jsonb)
+        ON CONFLICT (code, version) DO UPDATE SET limits = EXCLUDED.limits
+      `);
+
+      await migrate(db, { migrationsFolder: "db/migrations" });
+
+      const rows = await db.execute<{ code: string; limits: Record<string, number> }>(sql`
+        SELECT code, limits FROM plans WHERE version = 1 AND code IN ('explorer', 'starter') ORDER BY code
+      `);
+      const byCode = Object.fromEntries(rows.rows.map((r) => [r.code, r.limits]));
+      expect(byCode.explorer).toMatchObject({
+        universes: 3,
+        characters: 5,
+        locations: 5,
+        stories: 3,
+        storageBytes: 500_000_000,
+      });
+      expect(byCode.starter).toMatchObject({
+        universes: 5,
+        characters: 10,
+        locations: 10,
+        stories: 5,
+        storageBytes: 2_000_000_000,
+      });
+    });
+  });
 });

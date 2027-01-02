@@ -2,15 +2,16 @@ import "server-only";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { ApiError } from "@/lib/api-error";
-import { assertWritesEnabled } from "@/lib/maintenance";
 import { browseAssets } from "@/modules/asset/service";
 import { readUsage } from "@/modules/credit/usage";
 import { quoteInput, jobInput } from "@/modules/generation/contracts";
 import { sceneGenerateCommitInput, sceneGeneratePreviewInput } from "@/modules/generation/scene-contracts";
 import { commitGeneratedScene, enqueueScene, quoteGeneratedScene } from "@/modules/generation/scene-generator";
 import { createQuote, getJob, listModelsForAccount, submitJob } from "@/modules/generation/service";
+import { cameraAngleModes, cameraAnglePresets, cameraLensPresets, cameraMovementPresets } from "@/modules/story/camera-angles";
 import { updateDialogueLine } from "@/modules/story/dialogue";
 import { editShot } from "@/modules/story/editing";
+import { screenDirections, shotStatuses, videoAudioModes } from "@/modules/story/production";
 import {
   addCharacterVersion,
   createCharacter,
@@ -34,16 +35,11 @@ import { universeInput, universeListQuery, universeUpdate } from "@/modules/univ
 import { createUniverse, getUniverse, listUniverses, updateUniverse } from "@/modules/universe/service";
 import { recordInput } from "@/modules/world/contracts";
 import { createWorldRecord, listWorldRecords } from "@/modules/world/service";
+import { byobMcpTools, makeMcpTool as makeSchema, type McpToolDefinition } from "./byob-tools";
+import { productionMcpTools } from "./production-tools";
 import { hasMcpScope, type McpAuthContext } from "./tokens";
-import type { McpScope } from "./types";
 
-export type McpToolDefinition = {
-  name: string;
-  description: string;
-  scope: McpScope;
-  inputSchema: Record<string, unknown>;
-  run: (ctx: McpAuthContext, rawArgs: unknown) => Promise<unknown>;
-};
+export type { McpToolDefinition };
 
 export type McpResourceDefinition = {
   uri: string;
@@ -55,33 +51,7 @@ export type McpResourceDefinition = {
 
 const uuid = z.uuid();
 
-function makeSchema<T extends z.ZodType>(
-  name: string,
-  description: string,
-  scope: McpScope,
-  parser: T,
-  inputSchema: Record<string, unknown>,
-  handler: (ctx: McpAuthContext, args: z.output<T>) => Promise<unknown>,
-): McpToolDefinition {
-  return {
-    name,
-    description,
-    scope,
-    inputSchema,
-    async run(ctx, rawArgs) {
-      if (!hasMcpScope(ctx, scope)) {
-        throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      }
-      if (scope !== "read") {
-        await assertWritesEnabled();
-      }
-      const parsed = parser.parse(rawArgs ?? {});
-      return handler(ctx, parsed);
-    },
-  };
-}
-
-export const mcpTools: readonly McpToolDefinition[] = [
+const coreMcpTools: readonly McpToolDefinition[] = [
   // READ (12)
   makeSchema(
     "list_universes",
@@ -208,7 +178,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "list_ai_models",
-    "List grouped AI models (image, video, llm, audio) available on the user's current plan.",
+    "List grouped active AI models (image, video, llm, audio) available on the user's plan. Reserve Kisalora credits for image/video/audio media; use your own client LLM with get_grounded_creative_context + commit_authored_scene for planning and prompt crafting at 0 credits.",
     "read",
     z.strictObject({ universeId: uuid.optional() }),
     { type: "object", properties: { universeId: { type: "string", format: "uuid" } } },
@@ -296,16 +266,28 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "update_character_version",
-    "Add a new draft version to an existing character.",
+    "Add a new approved version to an existing character (supports binding `imageId`, `slots`, `profile`, `label`, `identity`, and `appearance`).",
     "write",
     characterVersionInput.extend({ characterId: uuid }),
     {
       type: "object",
-      required: ["characterId"],
+      required: ["characterId", "identity"],
       properties: {
         characterId: { type: "string", format: "uuid" },
-        identity: { type: "string" },
-        appearance: { type: "string" },
+        label: { type: "string", maxLength: 80 },
+        identity: { type: "string", minLength: 1, maxLength: 2000 },
+        appearance: { type: "string", maxLength: 2000 },
+        imageId: { type: ["string", "null"], format: "uuid" },
+        profile: { type: "object" },
+        slots: {
+          type: "object",
+          properties: {
+            masterSheet: { type: "string", format: "uuid" },
+            accessoriesSheet: { type: "string", format: "uuid" },
+            faceOnly: { type: "string", format: "uuid" },
+          },
+        },
+        slotNotes: { type: "object" },
       },
     },
     (ctx, { characterId, ...fields }) => addCharacterVersion(ctx.userId, characterId, fields),
@@ -396,19 +378,37 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "update_shot",
-    "Update an existing shot's title, action, camera, or duration.",
+    "Update an existing shot's title, action, visualPrompt, camera, duration, characterVersionId, or production settings (including assigning approved pictureId/videoId takes, which automatically syncs tailFrameAssetId).",
     "write",
     shotUpdate.extend({ shotId: uuid }),
     {
       type: "object",
-      required: ["shotId", "revision"],
+      required: ["shotId", "revision", "title", "action", "durationMs"],
       properties: {
         shotId: { type: "string", format: "uuid" },
-        revision: { type: "number" },
-        title: { type: "string" },
-        action: { type: "string" },
-        camera: { type: "string" },
-        durationMs: { type: "number" },
+        revision: { type: "integer", minimum: 1 },
+        title: { type: "string", minLength: 1, maxLength: 120 },
+        action: { type: "string", minLength: 1, maxLength: 2000 },
+        visualPrompt: { type: "string", maxLength: 2000 },
+        camera: { type: "string", maxLength: 160 },
+        durationMs: { type: "integer", minimum: 100, maximum: 60000 },
+        characterVersionId: { type: ["string", "null"], format: "uuid" },
+        production: {
+          type: "object",
+          properties: {
+            status: { type: "string", enum: [...shotStatuses] },
+            pictureId: { type: ["string", "null"], format: "uuid" },
+            videoId: { type: ["string", "null"], format: "uuid" },
+            cameraAngleMode: { type: "string", enum: [...cameraAngleModes] },
+            cameraAngle: { type: ["string", "null"], enum: [...cameraAnglePresets, null] },
+            cameraMovement: { type: ["string", "null"], enum: [...cameraMovementPresets, null] },
+            cameraLens: { type: ["string", "null"], enum: [...cameraLensPresets, null] },
+            screenDirection: { type: "string", enum: [...screenDirections] },
+            castVersionIds: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 16 },
+            audioMode: { type: "string", enum: [...videoAudioModes] },
+            motionTempo: { type: "string", enum: ["realtime_snappy", "natural", "dramatic_slow"] },
+          },
+        },
       },
     },
     (ctx, { shotId, ...fields }) => editShot(ctx.userId, shotId, fields),
@@ -459,10 +459,10 @@ export const mcpTools: readonly McpToolDefinition[] = [
     (ctx, args) => saveTimeline(ctx.userId, args.storyId, { revision: args.revision, composition: args.composition }),
   ),
 
-  // GENERATE (3)
+  // GENERATE (Server-LLM optional fallbacks + Media Generation)
   makeSchema(
     "quote_scene_blueprint",
-    "Quote a grounded storyboard scene blueprint using a selected LLM model.",
+    "[Optional Server-LLM Fallback] Quote a storyboard scene blueprint using a server LLM (consumes credits). Prefer get_grounded_creative_context + commit_authored_scene using your own client LLM at 0 credits unless the user explicitly asks for Kisalora's server LLM.",
     "generate",
     sceneGeneratePreviewInput.extend({ storyId: uuid }),
     {
@@ -482,7 +482,8 @@ export const mcpTools: readonly McpToolDefinition[] = [
     (ctx, { storyId, ...fields }) => quoteGeneratedScene(ctx.userId, storyId, fields),
   ),
   makeSchema(
-    "generate_scene_blueprint", "Queue a quoted scene blueprint. Poll get_generation_job for the result.",
+    "generate_scene_blueprint",
+    "[Optional Server-LLM Fallback] Queue a quoted server-LLM scene blueprint. Prefer commit_authored_scene (0 credits) when authoring with your own client LLM.",
     "generate", z.strictObject({ storyId: uuid, quoteId: uuid, idempotencyKey: z.string().min(8).max(128) }),
     { type: "object", required: ["storyId", "quoteId", "idempotencyKey"], properties: {
       storyId: { type: "string", format: "uuid" }, quoteId: { type: "string", format: "uuid" }, idempotencyKey: { type: "string" },
@@ -490,7 +491,8 @@ export const mcpTools: readonly McpToolDefinition[] = [
     (ctx, args) => enqueueScene(ctx.userId, args.storyId, args.quoteId, args.idempotencyKey),
   ),
   makeSchema(
-    "commit_scene_blueprint", "Commit a reviewed, completed scene blueprint to its original story.",
+    "commit_scene_blueprint",
+    "[Optional Server-LLM Fallback] Commit a completed server-LLM scene blueprint job to its original story. For scenes authored by your own client LLM, use commit_authored_scene (0 credits).",
     "write", sceneGenerateCommitInput.extend({ storyId: uuid, jobId: uuid }),
     { type: "object", required: ["storyId", "jobId", "blueprint"], properties: {
       storyId: { type: "string", format: "uuid" }, jobId: { type: "string", format: "uuid" }, blueprint: { type: "object" },
@@ -499,7 +501,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "create_generation_quote",
-    "Create a server-verified credit quote for an image, video, or voice generation job. Use quote_scene_blueprint for LLM scenes.",
+    "Create a server-verified credit quote for an image, video, or audio generation job. Run run_media_preflight first (0 credits) to verify parameters and anti-slop warnings.",
     "generate",
     quoteInput,
     {
@@ -516,15 +518,17 @@ export const mcpTools: readonly McpToolDefinition[] = [
         referenceVersionIds: {
           type: "array",
           items: { type: "string", format: "uuid" },
-          maxItems: 6,
+          maxItems: 14,
         },
         parameters: {
           type: "object",
           additionalProperties: false,
           properties: {
-            prompt: { type: "string", maxLength: 2000 },
-            text: { type: "string", minLength: 1, maxLength: 4000 },
+            prompt: { type: "string", maxLength: 4000 },
+            negativePrompt: { type: "string", maxLength: 1000 },
+            text: { type: "string", minLength: 1, maxLength: 5000 },
             language: { type: "string", enum: ["en", "id"] },
+            voiceProfileCode: { type: "string", maxLength: 80 },
             feature: {
               type: "string",
               enum: ["general", "character", "world", "place", "scene", "shot", "editor"],
@@ -532,6 +536,24 @@ export const mcpTools: readonly McpToolDefinition[] = [
             title: { type: "string", maxLength: 120 },
             folder: { type: "string", maxLength: 80 },
             aspectRatio: { type: "string", enum: ["1:1", "16:9", "9:16", "4:3", "3:4"] },
+            durationSeconds: { type: "integer", minimum: 1, maximum: 180 },
+            resolution: { type: "string", maxLength: 24 },
+            endReferenceId: { type: "string", format: "uuid" },
+            videoReferenceId: { type: "string", format: "uuid" },
+            audioReferenceId: { type: "string", format: "uuid" },
+            videoInputMode: {
+              type: "string",
+              enum: ["start_frame", "start_end_frame", "reference_ingredients", "multi_angle_sequence", "text_only"],
+            },
+            audioMode: { type: "string", enum: [...videoAudioModes] },
+            cameraAngleMode: { type: "string", enum: [...cameraAngleModes] },
+            cameraAngle: { type: ["string", "null"], enum: [...cameraAnglePresets, null] },
+            generateAudio: { type: "boolean" },
+            seed: { type: "integer", minimum: 0, maximum: 2147483647 },
+            loop: { type: "boolean" },
+            forceInstrumental: { type: "boolean" },
+            sheetMode: { type: "string", enum: ["headless_3panel", "classic_turnaround"] },
+            organicRealism: { type: "boolean" },
             characterVersionId: { type: "string", format: "uuid" },
             locationVersionId: { type: "string", format: "uuid" },
             worldRecordId: { type: "string", format: "uuid" },
@@ -561,6 +583,12 @@ export const mcpTools: readonly McpToolDefinition[] = [
     },
     (ctx, { idempotencyKey, ...args }) => submitJob(getDatabase(), ctx.userId, args, idempotencyKey),
   ),
+];
+
+export const mcpTools: readonly McpToolDefinition[] = [
+  ...coreMcpTools,
+  ...byobMcpTools,
+  ...productionMcpTools,
 ];
 
 export const mcpResources: readonly McpResourceDefinition[] = [

@@ -25,8 +25,11 @@ import {
   createElevenLabsVoiceFromPreview,
   isKnownElevenLabsVoice,
 } from "@/modules/generation/providers/elevenlabs";
+import { recordAiProviderLog } from "@/modules/generation/providers/usage-logger";
+import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
 import { castIds } from "@/modules/story/production";
 import { isNarrator } from "@/modules/story/video-guardrails";
@@ -250,6 +253,7 @@ export async function bindDesignedVoiceToCharacter(
     .where(and(eq(characters.id, characterId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .limit(1);
   if (!ch) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  await assertProviderEnabled(db, "elevenlabs");
   const rawVoiceId = input.providerVoiceId.trim();
   if (!isKnownElevenLabsVoice(rawVoiceId)) {
     throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
@@ -279,9 +283,38 @@ export async function bindDesignedVoiceToCharacter(
     const description = input.vibeNotes?.trim() || `${ch.name} original fictional character voice from Kisalora Studio.`;
     await moderateContent({ live: true, stage: "input", texts: [ch.name, description] });
     const promoted = await createElevenLabsVoiceFromPreview(db, {
-      name: `${ch.name} (Kisalora)`.slice(0, 100), description, generatedVoiceId: rawVoiceId,
+      name: `${ch.name} (Kisalora)`.slice(0, 100),
+      description,
+      generatedVoiceId: rawVoiceId,
+      logContext: {
+        feature: "voice_promote",
+        ownerUserId: ownerId,
+        processSource: "web",
+      },
     });
     resolvedProviderVoiceId = promoted.voiceId;
+  } else if (!live && !curated) {
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "mock",
+      category: "audio_tool",
+      operation: "voice_create",
+      feature: "voice_promote",
+      modelCode: "audio-voice-design",
+      providerModelId: "eleven_ttv_v4",
+      endpoint: "elevenlabs/text-to-voice",
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt: new Date(),
+      ownerUserId: ownerId,
+      estimatedCostMicroUsd: 0,
+      actualCostMicroUsd: 0,
+      metadata: {
+        authSource: "mock",
+        outputKind: "voice",
+        processSource: "web",
+      },
+    });
   }
 
   const now = new Date();
@@ -691,7 +724,21 @@ export async function quoteDialogueAudio(
     throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
   }
 
-  const modelCode = resolvedLanguage === "id" ? "voice-id" : "voice-en";
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  const preferredTtsCodes = resolvedLanguage === "id"
+    ? (["voice-id", "voice-flash", "voice-v3", "voice-en", "voice-nexabot"] as const)
+    : (["voice-en", "voice-flash", "voice-v3", "voice-id", "voice-nexabot"] as const);
+  const resolvedTts = await resolveAvailableModel(db, {
+    kind: "audio",
+    preferredCodes: preferredTtsCodes,
+    allowedModelCodes: effective.limits.allowedModelCodes,
+    predicate: (m) =>
+      m.capabilities.operation === "tts" || m.capabilities.operation === "nexabot_voice",
+  });
+  if (!resolvedTts) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+  const modelCode = resolvedTts.code;
   const quote = await createQuote(db, ownerId, {
     universeId,
     shotId: line.shotId,

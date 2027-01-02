@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "title": "Kisalora | Generator Video AI untuk Cerita Panjang dan Serial",
-    "description": "Rancang video panjang atau serial di Kisalora. Buat klip per adegan dengan AI dan gunakan kembali referensi karakter dan lokasi di setiap episode."
+    "title": "Kisalora | Studio Video AI Karakter Konsisten untuk Kreator Serial",
+    "description": "Kunci karakter berulang sekali di Master Sheet, pratinjau 4–6 shot dalam satu storyboard sheet 7 kredit sebelum memakai kredit video, dan pakai ulang karakter, suara, serta lokasi dari Episode 1 hingga Episode 10."
   },
   "notifications": {
     "region": "Notifikasi",
@@ -99,17 +99,17 @@
   },
   "hero": {
     "loadingVideo": "Memuat adegan pembuka…",
-    "description": "Bangun dunia, rancang karakter, dan susun adegan pertamamu.",
-    "start": "Buat dunia pertamamu",
+    "description": "Kunci karaktermu sekali, pratinjau 4–6 shot di satu storyboard sheet 7 kredit, dan jaga konsistensi serialmu dari Episode 1 hingga Episode 10.",
+    "start": "Mulai serial pertamamu",
     "playVideo": "Putar video latar",
     "pauseVideo": "Jeda video latar"
   },
   "landing": {
     "opening": {
-      "label": "Generator video AI",
-      "title": "Video panjang <em>dan serial.</em>",
-      "description": "Buat klip untuk tiap adegan. Pakai referensi karakter dan lokasi yang sama dari adegan pembuka hingga episode terakhir.",
-      "action": "Lihat adegannya",
+      "label": "Studio produksi serial AI",
+      "title": "Karakter konsisten <em>di setiap episode.</em>",
+      "description": "Hentikan pemborosan reroll antar-shot. Kunci master sheet karakter dan suara sekali, pratinjau adegan berbasis gambar sebelum memakai kredit video, lalu ekspor klip bersih untuk CapCut, Premiere, atau timeline bawaan.",
+      "action": "Lihat contoh 3 shot",
       "sample": "Cuplikan contoh"
     },
     "film": {
@@ -141,33 +141,33 @@
       }
     },
     "production": {
-      "label": "Alur produksi",
-      "title": "Dari adegan pembuka ke episode berikutnya.",
-      "description": "Susun storyboard, buat klip dengan AI, lalu rangkai hasilnya di editor video pilihanmu.",
+      "label": "Alur serial gambar-dulu",
+      "title": "Dari Episode 1 ke Episode 10 tanpa mengatur ulang karakter.",
+      "description": "Kunci lembar karakter sekali, setujui storyboard sheet hemat sebelum merender video, lalu ekspor aset bersih ke CapCut atau selesaikan langsung di Kisalora.",
       "steps": [
         {
-          "phase": "Pra-produksi",
-          "title": "Rancang alur tiap episode.",
-          "description": "Bagi cerita menjadi adegan dan shot. Simpan referensi karakter, kostum, dan lokasi agar kamu bisa memakainya lagi di episode lain."
+          "phase": "01 · Kunci Pemeran",
+          "title": "Setujui satu Master Character Sheet.",
+          "description": "Generate atau unggah satu Master Sheet 2K dan profil suara untuk tiap karakter berulang. Pakai referensi disetujui yang sama persis di setiap episode berikutnya."
         },
         {
-          "phase": "Produksi",
-          "title": "Buat klip untuk tiap shot.",
-          "description": "Pilih frame yang sudah kamu setujui, lalu tentukan model dan durasi klip sesuai paketmu. Periksa biaya kredit sebelum membuat video."
+          "phase": "02 · Gambar Dulu",
+          "title": "Pratinjau 4–6 shot sebelum memakai kredit video.",
+          "description": "Buat 1 Storyboard Contact Sheet (~7 kredit) dan uji tempo di pemutar Animatik 0 kredit terlebih dahulu. Hanya promosikan frame terbaik ke klip video Veo 3.1, Wan 2.7, atau HappyWan."
         },
         {
-          "phase": "Pascaproduksi",
-          "title": "Pilih klip untuk dirangkai.",
-          "description": "Bandingkan tiap versi dengan storyboard. Unduh klip pilihanmu dan rangkai di editor video menjadi satu video panjang atau beberapa episode."
+          "phase": "03 · Potong & Tayang",
+          "title": "Ekspor klip bersih atau selesaikan di timeline.",
+          "description": "Unduh klip asli tanpa watermark, voiceover, dan subtitle SRT untuk CapCut atau Premiere—atau sunting langsung di timeline Simpel maupun Pro 11-trek Kisalora."
         }
       ]
     },
     "subscriptionComparison": {
-      "title": "Satu langganan untuk produksi video.",
-      "description": "Bandingkan biaya Starter dengan tiga langganan terpisah untuk membuat gambar, klip video, dan narasi suara.",
+      "title": "Satu studio menggantikan empat tab AI terpisah.",
+      "description": "Bandingkan Starter dengan berlangganan terpisah untuk gambar, klip video AI, dan voiceover—tanpa repot memindahkan referensi karakter antar alat.",
       "difference": "{price} lebih hemat per bulan dibanding tiga layanan terpisah",
-      "workspace": "Gunakan kembali referensi karakter dan lokasi saat menyusun storyboard episode baru",
-      "sharedCredits": "{total, number} kredit AI per bulan untuk gambar, video standar, dan suara dari satu saldo",
+      "workspace": "Kunci lembar karakter, storyboard gambar-dulu, dan pangkas biaya reroll di setiap episode",
+      "sharedCredits": "{total, number} kredit AI per bulan lintas Vertex AI (Veo 3.1, Nano Banana), Alibaba (Wan 2.7, HappyWan), dan ElevenLabs",
       "viewPlans": "Lihat paket Kisalora",
       "separatePlans": "Langganan terpisah",
       "example": "Total tiga paket berbayar",
@@ -179,24 +179,24 @@
     },
     "plans": {
       "label": "Harga",
-      "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer. Starter, Creator, dan Studio menawarkan batas workspace lebih besar dan kredit AI bulanan. Paket berbayar dan top-up kredit ditagih dalam USD melalui Dodo Payments saat checkout diaktifkan; nominal Rupiah merupakan perkiraan.",
+      "title": "Kredit terkalibrasi untuk kreator serial.",
+      "preview": "Uji alur penuh secara gratis dengan Explorer (45 kredit sambutan: 1 lembar karakter + 1 storyboard sheet + 1× preview video 4 detik). Paket berbayar dan top-up ditagih dalam USD via Dodo Payments saat checkout diaktifkan; nominal Rupiah merupakan perkiraan.",
       "checkoutPending": "Explorer sudah tersedia; checkout live menunggu aktivasi pembayaran.",
-      "previewLabel": "Paket SaaS serba ada",
+      "previewLabel": "Studio serial serba ada",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
-      "worlds": "Dunia kreatif",
-      "characters": "Karakter per dunia",
+      "worlds": "Serial / proyek",
+      "characters": "Karakter per serial",
       "storage": "Penyimpanan",
       "aiCredits": "Kredit AI",
-      "maxExport": "Durasi maksimal MP4",
+      "maxExport": "Ekspor MP4",
       "notIncluded": "Tidak termasuk",
       "basic": "Dasar",
       "advanced": "Lanjutan",
-      "explorer": "Susun dunia dan storyboard pertama dengan aset pilihanmu.",
-      "starter": "Ruang untuk beberapa dunia, klip standar, dan ekspor MP4.",
-      "creator": "Lebih banyak aset, versi, dan pemeriksaan kontinuitas antaradegan.",
-      "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip.",
+      "explorer": "Bangun hingga 3 proyek (500 MB) dan uji alur penuh karakter → storyboard → klip draf 4 dtk dengan 45 kredit sambutan.",
+      "starter": "800 kredit/bln untuk kreator solo yang merilis 2–3 episode pendek per bulan.",
+      "creator": "2.200 kredit/bln, kontinuitas lanjutan, dan antrean prioritas untuk kanal mingguan.",
+      "studio": "6.200 kredit/bln, kelas sinema Veo 3.1 Studio, dan 10 kursi tim.",
       "topUpsLabel": "Top-up sekali bayar",
       "topUpsTitle": "Paket top-up kredit AI opsional",
       "topUpsSubtitle": "Tersedia untuk semua paket termasuk Explorer. Pembelian sekali bayar dalam USD melalui Dodo Payments tanpa tagihan berulang.",
@@ -209,7 +209,7 @@
       "description": "Ringkasan cepat tentang alur kerja studio, kredit AI, kontinuitas karakter, dan ekspor episode.",
       "cards": {
         "explorerTitle": "Mulai gratis dengan Explorer",
-        "explorerBody": "Bangun satu dunia, rancang karakter, dan susun storyboard tanpa kartu kredit.",
+        "explorerBody": "Bangun hingga 3 dunia dengan penyimpanan 500 MB, rancang hingga 5 karakter & 5 lokasi per proyek, dan susun storyboard tanpa kartu kredit.",
         "supportTitle": "Masih ada pertanyaan lain?",
         "supportBody": "Baca panduan lengkap di halaman dukungan atau tanya asisten chat di pojok kanan bawah."
       },
@@ -220,7 +220,7 @@
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
-          "answer": "Dengan Explorer, kamu bisa membangun satu dunia kreatif untuk genre apa pun, merancang hingga 3 karakter dan 3 lokasi, mengunggah referensi, menyusun storyboard, mencoba generasi AI dengan 30 kredit sambutan sekali pakai (termasuk uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, kredit AI bulanan, lebih banyak dunia, kit referensi lengkap, serta AI Auto Caption."
+          "answer": "Dengan Explorer, kamu bisa membangun hingga 3 proyek serial untuk genre apa pun dengan penyimpanan 500 MB, merancang hingga 5 karakter, 5 lokasi, dan 3 cerita per proyek, mengunggah referensi sendiri, menyusun storyboard, menjalankan alur penuh AI dengan 45 kredit sambutan sekali pakai (cukup untuk 1 Master Character Sheet 2K, 1 Storyboard Contact Sheet 4–6 shot, dan 1× uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, 800–6.200 kredit AI bulanan, lebih banyak proyek dan penyimpanan, kit referensi lengkap, serta AI Auto Caption."
         },
         {
           "question": "Bisakah saya membawa aset dari luar Kisalora?",
@@ -253,8 +253,8 @@
       ]
     },
     "start": {
-      "title": "Bagaimana episode pertamamu dimulai?",
-      "description": "Mulai gratis dengan Explorer. Rancang dunia ceritamu, pilih karakter, dan susun storyboard untuk adegan pembuka."
+      "title": "Siap merilis Episode 1 dengan pemeran yang konsisten?",
+      "description": "Mulai gratis dengan Explorer dan 45 kredit sambutan. Kunci karakter utamamu, pratinjau adegan di satu sheet, dan uji gerak sebelum lanjut produksi."
     }
   },
   "auth": {
@@ -580,6 +580,7 @@
     "searchPlaceholder": "Cari berdasarkan judul atau nama file",
     "source": "Sumber",
     "sourceAlibaba": "Alibaba Model Studio",
+    "sourceNexabot": "NexaBot",
     "tag": "Tag yang persis cocok",
     "tagPlaceholder": "mis. lembar-karakter",
     "approval": "Persetujuan",
@@ -811,7 +812,15 @@
       "team_invitation_accepted": "Undangan tim diterima",
       "team_invitation_revoked": "Undangan tim dibatalkan",
       "team_member_role_updated": "Peran anggota tim diperbarui",
-      "team_member_removed": "Anggota tim dihapus"
+      "team_member_removed": "Anggota tim dihapus",
+      "billing_refund_request_created": "Permintaan refund dibuat",
+      "billing_refund_request_withdrawn": "Permintaan refund dibatalkan",
+      "billing_refund_request_approved": "Permintaan refund disetujui",
+      "billing_refund_request_rejected": "Permintaan refund ditolak",
+      "billing_refund_request_failed": "Permintaan refund gagal di penyedia",
+      "billing_refund_request_submitted_to_provider": "Refund dikirim ke penyedia",
+      "billing_refund_request_webhook_succeeded": "Refund berhasil (webhook)",
+      "billing_refund_request_webhook_failed": "Refund gagal (webhook)"
     },
     "auditEntities": {
       "plan": "Paket",
@@ -838,7 +847,8 @@
       "team": "Tim",
       "export_job": "Ekspor data",
       "generation_job": "Tugas generasi",
-      "unknown": "Sistem"
+      "unknown": "Sistem",
+      "refund_request": "Permintaan refund"
     },
     "globalSearch": "Cari halaman atau akun",
     "searchPages": "Halaman",
@@ -1030,7 +1040,7 @@
     "saveModel": "Terbitkan versi model",
     "modelSaved": "Versi pengaturan model diterbitkan.",
     "supportChatTitle": "Model AI Support Chat",
-    "supportChatDescription": "Pilih model LLM katalog (Vertex AI atau Alibaba Model Studio) untuk chatbot bantuan publik, atau aktifkan mode RAG-only tanpa panggilan LLM.",
+    "supportChatDescription": "Pilih model LLM katalog (Vertex AI, Alibaba Model Studio, atau NexaBot) untuk chatbot bantuan publik, atau aktifkan mode RAG-only tanpa panggilan LLM.",
     "supportChatRuntime": "Runtime LLM",
     "supportChatModeLabel": "Mode mesin chat",
     "supportChatModeCatalog": "Model LLM dari katalog",
@@ -1038,7 +1048,7 @@
     "supportChatModelLabel": "Model LLM katalog",
     "supportChatMaxTokens": "Maks. token output (150-800)",
     "supportChatTemperature": "Temperatur (0.0-0.5)",
-    "supportChatCatalogNote": "Cuplikan panduan publik RAG akan dikirim ke model LLM katalog Vertex AI atau Alibaba yang dipilih. Permintaan coding, di luar topik, dan spam diblokir sebelum memanggil model.",
+    "supportChatCatalogNote": "Cuplikan panduan publik RAG akan dikirim ke model LLM katalog yang dipilih (Vertex AI, Alibaba Model Studio, atau NexaBot). Permintaan coding, di luar topik, dan spam diblokir sebelum memanggil model.",
     "supportChatRagOnlyNote": "Menjawab murni dari ringkasan RAG publik lokal tanpa memanggil API LLM eksternal.",
     "supportChatSave": "Simpan model support chat",
     "supportChatSaved": "Pengaturan model support chat berhasil disimpan.",
@@ -1088,7 +1098,7 @@
     "analyticsDescription": "Pendapatan, sumber akuisisi onboarding, performa voucher, top-up, dan ekonomi AI (Asia/Jakarta UTC+7).",
     "navAiProviders": "Provider AI",
     "aiProvidersTitle": "Provider AI & Kredensial",
-    "aiProvidersDescription": "Kelola pengaturan ElevenLabs Creator, Google Vertex AI, dan Alibaba Cloud Model Studio, kredensial terenkripsi, tes koneksi, dan batas anggaran per provider.",
+    "aiProvidersDescription": "Kelola pengaturan ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, dan NexaBot, kredensial terenkripsi, tes koneksi, batas anggaran, serta log penggunaan provider.",
     "navCreditResets": "Reset Kredit",
     "creditResetsTitle": "Jadwal Reset Bonus Kredit",
     "creditResetsDescription": "Jadwalkan pemulihan bonus kredit per paket dalam waktu Asia/Jakarta (UTC+7) tanpa mengurangi kredit Top-Up.",
@@ -1149,6 +1159,74 @@
       "invalidInput": "Periksa kolom yang wajib diisi dan coba lagi.",
       "deleted": "Dihapus",
       "registrationTab": "Pendaftaran"
+    },
+    "refunds": {
+      "reviewsTab": "Peninjauan Tagihan",
+      "queueTab": "Permintaan Refund",
+      "insightsTab": "Analitik Refund",
+      "queueDescription": "Tinjau permintaan refund pengguna, proses refund via Dodo Payments, dan sinkronkan referensi pelacakan bank (ARN/STAN/RRN).",
+      "insightsDescription": "Pantau alasan pengguna meminta refund, efektivitas retensi, serta total nilai refund.",
+      "filterStatus": "Filter status",
+      "allStatuses": "Semua status",
+      "filterReason": "Filter alasan",
+      "allReasons": "Semua alasan",
+      "filterEligibility": "Filter kelayakan",
+      "allEligibility": "Semua kategori",
+      "searchPlaceholder": "Cari email atau ID pembayaran...",
+      "eligibleShort": "Standar",
+      "exceptionShort": "Khusus",
+      "productAndAmount": "Produk & nominal",
+      "usageAndAge": "Pemakaian & usia",
+      "userMessage": "Pesan pengguna",
+      "providerPaymentId": "ID pembayaran penyedia",
+      "working": "Memproses...",
+      "syncReference": "Sinkronkan ARN / status",
+      "syncedToast": "Status refund dan referensi bank disinkronkan.",
+      "syncFailed": "Gagal menyinkronkan status refund saat ini.",
+      "retryOrReject": "Coba ulang atau tolak",
+      "reviewAction": "Tinjau permintaan",
+      "emptyTitle": "Belum ada permintaan refund",
+      "emptyDescription": "Permintaan yang sesuai filter akan tampil di sini.",
+      "emptyInsightsDescription": "Belum ada pengajuan refund pada rentang waktu yang dipilih.",
+      "decisionDialogTitle": "Putuskan permintaan refund",
+      "decisionLabel": "Keputusan",
+      "decisionApprove": "Setujui & proses refund",
+      "decisionReject": "Tolak permintaan",
+      "decisionNoteLabel": "Catatan admin (terlihat pengguna)",
+      "decisionNotePlaceholder": "Jelaskan alasan persetujuan atau penolakan dengan jelas (minimal 8 karakter)...",
+      "noteTooShort": "Catatan keputusan minimal 8 karakter.",
+      "confirmRequired": "Harap centang konfirmasi pemrosesan refund.",
+      "approveConfirmMock": "Saya mengonfirmasi refund simulasi (mock) ini akan menandai permintaan selesai, mencabut sisa kredit, dan mengakhiri akses terkait.",
+      "approveConfirmLive": "Saya mengonfirmasi pengiriman refund nyata via Dodo Payments ke metode pembayaran awal pengguna (memotong saldo wallet Dodo).",
+      "cancel": "Batal",
+      "approvedToast": "Persetujuan refund selesai diproses.",
+      "rejectedToast": "Permintaan refund ditolak.",
+      "decisionFailed": "Gagal memproses keputusan.",
+      "rangeLabel": "Rentang waktu",
+      "exportCsv": "Ekspor CSV Refund",
+      "kpiFlowsOpened": "Alur dibuka",
+      "kpiReasonsSelected": "memilih alasan",
+      "kpiSaved": "Tingkat retensi",
+      "kpiAlternativesChosen": "memilih alternatif",
+      "kpiSubmitted": "Permintaan masuk",
+      "kpiRefunded": "Total refund",
+      "kpiApproved": "disetujui",
+      "kpiPending": "Menunggu tinjauan",
+      "reasonsBreakdownTitle": "Distribusi alasan refund",
+      "reasonsBreakdownSub": "Perbandingan pengajuan refund dengan pilihan alasan pada alur retensi.",
+      "mentionsLabel": "pilihan di alur",
+      "alternativesTitle": "Alternatif yang dipilih",
+      "alternativesSub": "Tindakan pengguna sebelum melanjutkan ke formulir refund.",
+      "altCancelAutoRenew": "Membatalkan perpanjangan saja",
+      "altSupportTicket": "Membuka tiket bantuan",
+      "altKeepPlan": "Mempertahankan paket",
+      "altViewGuide": "Membuka panduan",
+      "recentFeedbackTitle": "Umpan balik terbaru",
+      "colDate": "Tanggal",
+      "colUser": "Akun",
+      "colFeedback": "Penjelasan",
+      "colStatus": "Status",
+      "colAmount": "Nominal"
     }
   },
   "generation": {
@@ -1156,7 +1234,7 @@
     "voiceUnavailable": "Gunakan versi suara yang disetujui dan bahasa ucapan yang didukung (Inggris atau Indonesia).",
     "sourceAudio": "Audio sumber yang disetujui (4–15 detik)",
     "title": "Buat media untuk duniamu",
-    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat mode AI live aktif, prompt dan media referensi terpilih dikirim ke provider model (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses.",
+    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat mode AI live aktif, prompt dan media referensi terpilih dikirim ke provider model (Vertex AI, Alibaba Model Studio, ElevenLabs, atau NexaBot) untuk diproses.",
     "mock": "Simulasi",
     "providerConsent": "Saya menyetujui pengiriman prompt dan media terpilih ke Dodo Payments untuk pemeriksaan keamanan serta penyedia AI yang dikonfigurasi untuk pemrosesan. Generasi mock berlangsung lokal kecuali moderasi Dodo test diaktifkan secara eksplisit.",
     "jobs": "Pekerjaan",
@@ -1189,6 +1267,7 @@
     "contentPolicyViolation": "Permintaan ini tidak lolos pemeriksaan keamanan dan kebijakan konten. Periksa kembali prompt, referensi, atau ketersediaan model.",
     "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
     "unsupportedVoice": "Pilih suara terkurasi atau profil suara karakter sintetis yang telah disetujui di proyek ini.",
+    "providerDisabled": "Provider atau model AI ini sedang tidak tersedia sementara. Silakan pilih model lain yang aktif.",
     "refreshFailed": "Status gagal diperbarui. Mencoba lagi.",
     "working": "Memproses…",
     "empty": "Belum ada pekerjaan gambar. Mulai dari pustaka aset di duniamu.",
@@ -1222,6 +1301,31 @@
       "relayDepth": "Frame ini telah melewati tiga generasi turunan video. Perbarui dari referensi kanonis yang disetujui.",
       "multiPassDegradation": "Terdeteksi edit bertumpuk multi-pass. Selalu edit variasi kostum/state dalam 1 pass langsung dari Base Layer asli agar tekstur & wajah tidak rusak.",
       "ruleOfTwoProp": "Properti muncul di 2+ shot tanpa lembar properti multi-sudut yang disetujui. Buat prop sheet khusus agar objek tidak melebur/berubah bentuk.",
+      "hiddenPropExtraction": "Prompt meminta mengambil benda tersembunyi dari dalam tas/kantong, yang sering merusak tangan & jahitan. Pegang properti terlihat di frame awal atau buat Auto Bridge Start Frame.",
+      "multiTurnPathRisk": "Terlalu banyak belokan atau jalur panjang dalam klip pendek berisiko merusak geometri. Perpanjang durasi ke 10d+ atau pecah menjadi dua beat.",
+      "propMorphDurationRisk": "Membuka/membentangkan properti kompleks dalam durasi terlalu singkat berisiko objek melebur. Gunakan durasi 10d+ dan koreografi tangan bertahap.",
+      "staticHoldCatchupRisk": "Diam terlalu lama dengan end-frame terkunci sering memicu lompatan gerak mendadak di akhir klip. Deskripsikan gerak bertahap sejak detik ke-0.",
+      "oneChangeRuleViolation": "Terlalu banyak perubahan besar sekaligus (gerak kamera + perjalanan + aksi properti + perubahan cahaya) dalam 1 klip. Fokuskan 1–2 perubahan inti per shot.",
+      "crossEngineStyleDrift": "Model gambar yang dipilih berbeda dari kunci Engine Gambar universe ini. Mencampur engine antar-shot menyebabkan pergeseran warna, grain, dan tekstur.",
+      "locationDetailConflict": "Prompt shot bertentangan dengan Bible Lokasi kanonis (waktu, cuaca, ruang, atau material). Selaraskan sebelum generate.",
+      "postureScaleDrift": "Postur atau skala tubuh karakter berubah drastis dari shot sebelumnya tanpa transisi eksplisit (misal berlutut ke berdiri).",
+      "reverseAngleLandmarkError": "Prompt menyebut landmark panggung yang sebenarnya di luar layar/di belakang kamera pada blocking ini. Hapus agar sudut reverse akurat secara geografis.",
+      "foregroundOcclusionRisk": "Landmark penghalang berada di antara kamera dan aktor, berisiko menutupi subjek secara tidak sengaja.",
+      "anatomyLeftRightMismatch": "Penempatan kiri/kanan pada prompt bertentangan dengan sisi anatomis bahu/tas karakter dari sudut kamera ini.",
+      "wrongDestinationDirection": "Arah hadap atau jalan aktor bertentangan dengan lokasi landmark tujuan pada peta panggung.",
+      "axisLineCrossed": "Kamera menyeberangi garis poros 180 derajat dibanding shot sebelumnya sehingga arah layar terbalik.",
+      "upscaleFlickerRisk": "Meminta 1080p pada model video beresolusi stabil 720p dapat memicu flicker latar belakang. Utamakan 720p atau aktifkan Deflicker di Sequencer.",
+      "providerFilterRisk": "Frasa prompt berisiko memicu false-positive filter keamanan provider (mis. kata darah/senjata/luka eksplisit). Gunakan Rephrase Sinematografi Aman sebelum kirim.",
+      "eyelineMismatch": "Arah tatapan mata aktor bertentangan dengan posisi lawan bicara di peta panggung atau meleset pada Shot-Reverse-Shot.",
+      "crowdMeltingRisk": "Kerumunan padat/puluhan figuran di video AI sering menimbulkan wajah kloning dan latar belakang meleleh. Gunakan depth-of-field dangkal atau kurangi figuran.",
+      "reflectionPhysicsRisk": "Pantulan cermin, kaca, atau air frontal sering meleset arahnya di video AI. Ubah sudut kamera lebih miring atau buramkan permukaan reflektif.",
+      "fluidCollisionPhysicsRisk": "Menuang cairan, pecahan kaca, atau benturan gravitasi kompleks sering gagal fisika di video AI. Gunakan cut close-up terpisah atau aksi lebih terarah.",
+      "lipSyncAngleRisk": "Framing tampak samping, over-the-shoulder, atau dari belakang dapat mendistorsi rahang saat lip-sync AI. Gunakan sudut depan atau 3/4 medium close-up.",
+      "multiCharacterBleedRisk": "Beberapa karakter berada dalam 1 shot tanpa pemisahan wilayah layar. Kunci posisi Kiri/Kanan Layar atau gunakan 2-Pass Cast Staging untuk cegah tertukarnya atribut.",
+      "logoMeltingRisk": "Model video AI sering melelehkan logo merek & teks kemasan saat bergerak. Generate video clean-plate lalu tempel logo PNG tajam di Track V2 Sequencer.",
+      "negativeSlowMoTrap": "Menulis 'jangan slow motion' pada prompt positif justru memicu video lambat. Kisalora otomatis mengubahnya ke tempo real-time; pilih Motion Tempo Realtime Snappy.",
+      "vehicleAnimalPhysicsRisk": "Roda kendaraan berputar, sepeda, dan kaki hewan berlari sering terbalik atau tertukar di video AI. Potong framing lebih rapat di atas roda/kaki atau pakai klip 4-5 detik.",
+      "wideLensFaceDistortionRisk": "Memakai lensa ultra-wide/fisheye pada close-up wajah menyebabkan distorsi barrel di tepi frame. Gunakan lensa 50mm atau 85mm rectilinear.",
       "framePair": "Pastikan kedua frame memiliki ruang, kamera, cast, dan pose yang kompatibel. Pisahkan menjadi shot jika berbeda.",
       "cameraMotion": "Rotasi kamera atau perubahan framing ekstrem dapat mendistorsi subjek. Pisahkan menjadi beberapa shot.",
       "pacing": "Aksi atau durasi mungkin memerlukan klip lebih pendek atau beberapa beat terpisah.",
@@ -1412,7 +1516,123 @@
     "emptyDescription": "Pemberian, pencadangan, dan pemakaian kredit akan muncul di sini.",
     "billingInfo": "Informasi mode tagihan",
     "currencyInfo": "Informasi perkiraan mata uang",
-    "actionColumn": "Aksi"
+    "actionColumn": "Aksi",
+    "refundReasons": {
+      "ai_quality_mismatch": {
+        "label": "Kualitas hasil AI belum sesuai harapan",
+        "hint": "Gambar, video, atau suara kurang pas",
+        "solution": "Referensi prompt, gaya visual, dan pilihan model sangat memengaruhi konsistensi hasil. Tim kami dapat membantu meninjau prompt atau merekomendasikan model paling pas untuk adeganmu sebelum kamu berhenti memakai proyek ini."
+      },
+      "studio_too_complex": {
+        "label": "Studio terasa membingungkan atau sulit dipahami",
+        "hint": "Butuh bantuan mengatur dunia, karakter, atau timeline",
+        "solution": "Kisalora menggabungkan pembangunan semesta, kurasi aset, dan storyboard dalam satu ruang kerja. Tim kami dapat membagikan panduan singkat atau membantu adegan pertamamu agar kredit tidak terbuang."
+      },
+      "wrong_plan_selected": {
+        "label": "Salah memilih paket atau siklus tagihan",
+        "hint": "Seharusnya memilih tier, durasi, atau paket top-up lain",
+        "solution": "Jika kamu hanya ingin menghentikan tagihan berikutnya sambil tetap memakai sisa kuota yang sudah dibayar, membatalkan perpanjangan otomatis jauh lebih cepat dan tidak menghilangkan akses saat ini."
+      },
+      "too_expensive": {
+        "label": "Pertimbangan biaya atau anggaran",
+        "hint": "Perlu menjeda pengeluaran atau turun ke paket lebih ringan",
+        "solution": "Kamu bisa membatalkan perpanjangan otomatis sekarang agar sisa masa aktif tetap berjalan tanpa tagihan berikutnya, lalu otomatis kembali ke Explorer (3 proyek, 500 MB gratis) di akhir siklus."
+      },
+      "missing_feature": {
+        "label": "Fitur yang dibutuhkan belum tersedia",
+        "hint": "Ada celah alur kerja, opsi ekspor, atau model tertentu",
+        "solution": "Ceritakan alur kerja atau model yang kamu butuhkan—banyak permintaan sudah ada di roadmap atau bisa dicapai lewat pengaturan yang sudah tersedia maupun integrasi MCP."
+      },
+      "duplicate_or_billing_error": {
+        "label": "Tagihan ganda atau kesalahan pembayaran",
+        "hint": "Tertagih dua kali atau nominal tidak sesuai",
+        "solution": "Bagikan detailnya agar tim billing kami bisa langsung memverifikasi ID pembayaran di Dodo Payments. Tagihan ganda atau keliru selalu diprioritaskan saat peninjauan."
+      },
+      "technical_issue": {
+        "label": "Kendala teknis atau generasi gagal",
+        "hint": "Error, proses macet, atau pemutaran bermasalah",
+        "solution": "Generasi yang gagal otomatis mengembalikan kredit yang dicadangkan setelah selesai diproses. Membuka tiket bantuan memungkinkan kami memeriksa ID job dan memberi kompensasi bila memang ada gangguan sistem."
+      },
+      "other": {
+        "label": "Alasan lainnya",
+        "hint": "Hal lain yang belum tercantum di atas",
+        "solution": "Kami ingin mencoba membantu terlebih dahulu sebelum membalik transaksi. Hubungi dukungan jika ada hal yang bisa kami selesaikan, atau lanjutkan di bawah untuk mengirim permintaan peninjauan."
+      }
+    },
+    "refundStatus": {
+      "title": "Status permintaan refund",
+      "reasonLabel": "Alasan",
+      "eligibilityLabel": "Kategori peninjauan",
+      "eligibilityStandard": "Memenuhi syarat standar (≤14 hari, belum terpakai)",
+      "eligibilityException": "Peninjauan khusus",
+      "refundIdLabel": "ID refund Dodo",
+      "processedAtLabel": "Diproses pada",
+      "originalMethodNotice": "Refund yang disetujui selalu dikembalikan ke metode pembayaran awal dalam USD—pemilihan bank tujuan tidak tersedia. Waktu masuk dana umumnya 3–15 hari kerja tergantung bank atau penerbit kartu.",
+      "adminNoteLabel": "Catatan peninjauan",
+      "referenceCopied": "Referensi pelacakan bank disalin.",
+      "copyFailed": "Gagal menyalin referensi.",
+      "syncFailed": "Belum dapat memeriksa referensi pelacakan saat ini.",
+      "referenceUpdated": "Referensi pelacakan bank sudah tersedia.",
+      "referenceStillPending": "Bank belum menerbitkan referensi pelacakan. Silakan periksa kembali dalam 1–3 hari kerja.",
+      "withdrawFailed": "Gagal membatalkan permintaan refund.",
+      "withdrawnDone": "Permintaan refund dibatalkan.",
+      "copied": "Disalin",
+      "copy": "Salin",
+      "referencePending": "Belum diterbitkan (umumnya 1–3 hari kerja setelah refund selesai).",
+      "referenceHint": "Berikan nomor referensi ini ke bank atau penerbit kartumu bila dana belum masuk setelah 15 hari kerja.",
+      "checkingReference": "Memeriksa...",
+      "checkReference": "Cek referensi bank",
+      "withdrawAction": "Batalkan permintaan",
+      "withdrawConfirm": "Batalkan permintaan refund ini? Paket dan kreditmu akan tetap aktif.",
+      "states": {
+        "PENDING_REVIEW": "Menunggu tinjauan",
+        "APPROVED_PROCESSING": "Sedang diproses",
+        "REFUNDED": "Berhasil di-refund",
+        "REJECTED": "Ditolak",
+        "FAILED": "Gagal di penyedia",
+        "WITHDRAWN": "Dibatalkan"
+      }
+    },
+    "refundFlow": {
+      "triggerLabel": "Butuh bantuan dengan transaksi ini?",
+      "step1Title": "Ceritakan kendalamu",
+      "step2Title": "Pilihan sebelum mengajukan refund",
+      "step3Title": "Konfirmasi permintaan refund",
+      "stepCounter": "Langkah {step} dari 3 · {product}",
+      "step1Lead": "Sebelum membuka peninjauan refund, pilih alasan utama agar kami bisa menawarkan solusi tercepat.",
+      "selectReasonError": "Pilih salah satu alasan untuk melanjutkan.",
+      "cancel": "Batal",
+      "nextStep": "Lanjutkan",
+      "back": "Kembali",
+      "working": "Memproses...",
+      "solutionHeading": "Saran penyelesaian",
+      "cancelAutoRenewInstead": "Batalkan perpanjangan saja",
+      "cancelAutoRenewDone": "Perpanjangan otomatis dibatalkan. Aksesmu tetap aktif sampai akhir periode berjalan.",
+      "cancelAutoRenewFailed": "Gagal membatalkan perpanjangan otomatis saat ini.",
+      "openSupportInstead": "Hubungi tim dukungan",
+      "keepPlanButton": "Tetap lanjutkan paket",
+      "keptPlanToast": "Senang bisa terus berkarya bersamamu.",
+      "eligibleBadge": "Memenuhi syarat tinjauan standar 14 hari",
+      "exceptionBadge": "Di luar kebijakan standar (peninjauan khusus)",
+      "daysLabel": "Usia transaksi",
+      "daysValue": "{days} / {window} hari",
+      "creditsUsageLabel": "Kredit terpakai dari transaksi ini",
+      "eligibleDescription": "Transaksi ini masih dalam 14 hari kalender dan belum terpakai. Tim kami akan memverifikasi dan memproses refund ke metode pembayaran awal.",
+      "exceptionDescription": "Transaksi ini sudah melewati 14 hari atau kreditnya sudah terpakai. Kamu tetap dapat mengajukan peninjauan khusus agar masalahmu ditangani secara adil.",
+      "impactPlan": "Jika disetujui, akses paket berbayar dari transaksi ini berakhir segera (semua dunia dan asetmu tetap tersimpan).",
+      "impactCredits": "Sisa kredit dari transaksi ini akan dicabut secara atomik saat refund selesai diproses.",
+      "impactPaymentMethod": "Dana selalu kembali ke metode pembayaran awal dalam 3–15 hari kerja. Pemilihan rekening bank lain tidak tersedia.",
+      "continueToRefundForm": "Tetap ajukan permintaan refund",
+      "step3Lead": "Jelaskan kondisinya agar tim kami bisa meninjau dengan akurat.",
+      "detailsLabel": "Jelaskan permintaanmu (minimal 20 karakter)",
+      "detailsPlaceholder": "Ceritakan kendala yang dialami, ID job/prompt terkait, atau alasan pembelian belum sesuai kebutuhan...",
+      "detailsTooShort": "Masukkan minimal 20 karakter.",
+      "acknowledgeImpact": "Saya memahami bahwa refund yang disetujui akan mencabut sisa kredit serta akses paket terkait, dan dana hanya kembali ke metode pembayaran awal.",
+      "acknowledgeRequired": "Harap centang persetujuan dampak refund.",
+      "submitRequest": "Kirim permintaan refund",
+      "submitFailed": "Gagal mengirim permintaan refund saat ini.",
+      "submittedToast": "Permintaan refund berhasil dikirim untuk ditinjau."
+    }
   },
   "storyEditor": {
     "weather": "Cuaca",
@@ -1653,11 +1873,11 @@
           },
           "how-to-request": {
             "heading": "Cara mengajukan pengembalian dana",
-            "body": "Untuk mengajukan pengembalian dana, kirim email ke support@kisalora.studio dengan menyertakan alamat email akun Kisalora kamu, ID faktur atau transaksi Dodo Payments, tanggal pembelian, serta penjelasan singkat permintaanmu. Tim dukungan kami meninjau setiap permintaan pengembalian dana dalam 1–2 hari kerja."
+            "body": "Kamu dapat mengajukan permintaan refund langsung dari halaman detail transaksi di Tagihan Studio (buka pembayaran yang sudah selesai lalu pilih \"Butuh bantuan dengan transaksi ini?\")—atau kirim email ke support@kisalora.studio dengan email akun, ID faktur/transaksi Dodo Payments, tanggal pembelian, dan penjelasan singkat. Tim kami meninjau setiap permintaan dalam 1–2 hari kerja."
           },
           "processing-times": {
             "heading": "Waktu proses & penyesuaian akses",
-            "body": "Pengembalian dana yang disetujui diproses melalui Dodo Payments kembali ke metode pembayaran awalmu dalam mata uang USD. Bergantung pada bank atau penerbit kartu, dana biasanya muncul pada rekening atau tagihan dalam 5–10 hari kerja. Setelah refund selesai diproses, akses paket berbayar atau saldo kredit terkait otomatis disesuaikan kembali pada akun Kisalora milikmu."
+            "body": "Refund yang disetujui diproses melalui Dodo Payments kembali ke metode pembayaran awal dalam USD (pemilihan rekening bank lain tidak tersedia). Tergantung bank atau penerbit kartu, dana umumnya masuk dalam 3–15 hari kerja. Setelah Dodo menerbitkan nomor referensi pelacakan bank (ARN/STAN/RRN, biasanya 1–3 hari kerja setelah refund selesai), kamu dapat melihat dan menyalinnya langsung di halaman detail transaksi. Saat selesai, akses paket terkait atau sisa kredit yang belum terpakai otomatis dibalik pada akun Kisalora kamu."
           }
         },
         "action": "Hubungi dukungan tagihan"
@@ -1714,6 +1934,7 @@
     "description": "Lampirkan gambar yang disetujui ke draf karakter. Persetujuan menyimpan pilihan ini pada versi tersebut.",
     "masterSheet": "Master turnaround sheet",
     "accessoriesSheet": "Lembar aksesoris gabungan",
+    "faceOnly": "Potret wajah saja (di atas bahu)",
     "front": "Tampak depan",
     "back": "Tampak belakang",
     "sideLeft": "Samping kiri",
@@ -2081,15 +2302,15 @@
     }
   },
   "onboardingPage": {
-    "title": "Selamat Datang di Kisalora Studio",
-    "subtitle": "Pilih cara memulai yang paling sesuai. Kamu bisa mengganti bahasa atau langsung ke workspace kapan saja.",
-    "goalHeading": "Apa yang ingin kamu buat pertama kali?",
-    "goalStoryTitle": "Bangun Cerita & Dunia",
-    "goalStoryDesc": "Susun karakter, lokasi, lore, dan storyboard terstruktur dalam satu semesta yang konsisten.",
-    "goalVideoTitle": "Arahkan Video Pendek & Serial",
-    "goalVideoDesc": "Rencanakan shot, jaga kontinuitas visual antar adegan, dan render MP4 siap tayang.",
-    "goalCharactersTitle": "Desain Karakter Orisinal",
-    "goalCharactersDesc": "Kembangkan lembar referensi multi-sudut, persona, dan profil suara karakter.",
+    "title": "Siapkan studio serialmu",
+    "subtitle": "Pilih alur pertamamu. Kamu bisa mengganti bahasa atau langsung masuk ke Studio kapan saja.",
+    "goalHeading": "Apa yang ingin kamu rilis pertama kali?",
+    "goalStoryTitle": "Rancang Cerita Multi-Episode",
+    "goalStoryDesc": "Kunci referensi pemeran berulang, tulis naskah adegan, dan jaga kontinuitas lintas episode.",
+    "goalVideoTitle": "Produksi Video Pendek & Serial Faceless",
+    "goalVideoDesc": "Kunci karakter sekali, pratinjau 4–6 shot di satu sheet, generate klip, dan ekspor MP4 vertikal atau lanskap.",
+    "goalCharactersTitle": "Kunci Lembar Referensi Karakter",
+    "goalCharactersDesc": "Buat Master Character Sheet 2K, flat-lay aksesori, dan profil suara konsisten untuk setiap episode.",
     "continueButton": "Lanjut ke Studio",
     "saving": "Menyiapkan workspace...",
     "skipLink": "Lewati pengenalan",
@@ -2410,6 +2631,7 @@
     "errorGeneric": "Gagal memulai pekerjaan Lip Sync.",
     "contentPolicyViolation": "Permintaan Lip Sync ini tidak lolos pemeriksaan keamanan dan kebijakan provenance sintetis.",
     "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
+    "providerDisabled": "Provider AI untuk Lip Sync sedang tidak tersedia sementara.",
     "providerConsentLabel": "Saya menyetujui pemeriksaan keamanan oleh Dodo Payments dan pemrosesan media terpilih oleh penyedia AI."
   },
   "currencySelector": {

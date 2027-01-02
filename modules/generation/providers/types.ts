@@ -11,6 +11,8 @@ export type ReferenceFileInput = {
   path: string;
   mime: string;
   slot?: string;
+  role?: string;
+  label?: string;
 };
 
 export type MediaGenerationInput = {
@@ -34,6 +36,9 @@ export type MediaGenerationInput = {
     voiceSpeakerBoost?: boolean;
     seed?: number;
     generateAudio?: boolean;
+    videoInputMode?: "start_frame" | "start_end_frame" | "reference_ingredients" | "multi_angle_sequence" | "text_only";
+    referenceRoles?: Array<{ assetId: string; role: string; label?: string; cutTimeSec?: number }>;
+    audioMode?: "silent" | "diegetic_only" | "diegetic_and_dialogue" | "full_score";
     loop?: boolean;
     promptInfluence?: number;
     forceInstrumental?: boolean;
@@ -65,6 +70,27 @@ export type ExtractedStemFile = {
   bytes: number;
 };
 
+export type ProviderExecutionTelemetry = {
+  keyId?: string | null;
+  keyLabel?: string | null;
+  keyPrefix?: string | null;
+  failoverAttempts?: number;
+  failoverErrors?: string[];
+  authSource?: "db_pool" | "adc_env" | "mock";
+  region?: string;
+  httpStatus?: number | null;
+  providerRequestId?: string | null;
+  providerModelId?: string | null;
+};
+
+export type AiProviderCallContext = {
+  feature?: string;
+  ownerUserId?: string | null;
+  jobId?: string | null;
+  estimatedCostMicroUsd?: number | null;
+  processSource?: "web" | "worker";
+};
+
 export type MediaExecutionOutcome =
   | {
       kind: "async_submitted";
@@ -73,6 +99,7 @@ export type MediaExecutionOutcome =
       endpoint: string;
       keyId: string | null;
       targetLanguage?: string;
+      telemetry?: ProviderExecutionTelemetry;
     }
   | {
       kind: "direct_file";
@@ -81,6 +108,7 @@ export type MediaExecutionOutcome =
       bytesWritten: number;
       extraMeta?: Record<string, unknown>;
       additionalStems?: ExtractedStemFile[];
+      telemetry?: ProviderExecutionTelemetry;
     }
   | {
       kind: "url";
@@ -88,11 +116,12 @@ export type MediaExecutionOutcome =
       endpoint: string;
       keyId: string | null;
       extraMeta?: Record<string, unknown>;
+      telemetry?: ProviderExecutionTelemetry;
     };
 
 export type MediaAsyncPollResult =
-  | { kind: "url"; url: string; authBearerToken?: string }
-  | { kind: "direct_file"; bytesWritten: number };
+  | { kind: "url"; url: string; authBearerToken?: string; pollCount?: number }
+  | { kind: "direct_file"; bytesWritten: number; pollCount?: number };
 
 export interface MediaProviderAdapter {
   readonly provider: ActiveAiProvider;
@@ -123,10 +152,16 @@ export type LlmImageInput = {
   base64Data: string;
 };
 
+export type LlmAudioInput = {
+  mimeType: string;
+  base64Data: string;
+};
+
 export type LlmMessage = {
   role: "system" | "user" | "assistant";
   content: string;
   images?: LlmImageInput[];
+  audio?: LlmAudioInput[];
 };
 
 export type LlmRequest = {
@@ -140,17 +175,20 @@ export type LlmRequest = {
   responseSchema?: Record<string, unknown>;
   /** Database handle for reading dynamic provider configs & encrypted keys. */
   db?: Database;
+  /** Optional safe caller metadata for AI provider usage logs. */
+  logContext?: AiProviderCallContext;
 };
 
 export type LlmResponse = {
   text: string;
-  provider: "mock" | "vertex" | "alibaba";
+  provider: "mock" | "vertex" | "alibaba" | "nexabot";
   model: string;
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
     cachedTokens?: number;
   };
+  telemetry?: ProviderExecutionTelemetry;
 };
 
 export type MediaKind = Exclude<ModelKind, "llm">;

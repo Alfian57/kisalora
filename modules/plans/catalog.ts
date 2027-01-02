@@ -78,16 +78,16 @@ export type Plan = {
 };
 
 const explorer: PlanLimits = {
-  universes: 1,
-  characters: 3,
-  locations: 3,
-  stories: 1,
+  universes: 3,
+  characters: 5,
+  locations: 5,
+  stories: 3,
   scenes: 10,
   shots: 10,
-  storageBytes: 250_000_000,
+  storageBytes: 500_000_000,
   versions: 2,
   jobs: 1,
-  credits: 30,
+  credits: 45,
   creditPeriod: "once",
   renders: null,
   maxRenderSeconds: null,
@@ -114,7 +114,7 @@ const explorer: PlanLimits = {
 
 const starter: PlanLimits = {
   ...explorer,
-  universes: 3,
+  universes: 5,
   characters: 10,
   locations: 10,
   stories: 5,
@@ -123,7 +123,7 @@ const starter: PlanLimits = {
   storageBytes: 2_000_000_000,
   versions: 5,
   jobs: 2,
-  credits: 450,
+  credits: 800,
   creditPeriod: "month",
   renders: null,
   maxRenderSeconds: null,
@@ -151,7 +151,7 @@ const creator: PlanLimits = {
   storageBytes: 8_000_000_000,
   versions: 15,
   jobs: 4,
-  credits: 1400,
+  credits: 2200,
   renders: null,
   maxRenderSeconds: null,
   maxRenderHeight: 1080,
@@ -175,7 +175,7 @@ const studio: PlanLimits = {
   storageBytes: 25_000_000_000,
   versions: 30,
   jobs: 8,
-  credits: 4200,
+  credits: 6200,
   renders: null,
   maxRenderSeconds: null,
   collaborators: 10,
@@ -270,7 +270,7 @@ export type PlanUnitEconomicsReport = {
   freeUsersSubsidized: number;
 };
 
-const FREE_USER_COST_CENTS = 18; // 30 credits @ 0.42c = 12.6c + ~5c storage/overhead
+const FREE_USER_COST_CENTS = 24; // 45 credits @ 0.42c = 18.9c + ~5c storage/overhead
 
 export function evaluatePlanUnitEconomics(
   plan: Plan,

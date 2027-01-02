@@ -78,6 +78,8 @@ export function SequencerLipSyncPanel({
         const code = failure?.error?.code;
         setNotice(code === "DIALOGUE_OUT_OF_RANGE"
           ? t("audioTooLong")
+          : code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? t("providerDisabled")
           : code === "CONTENT_POLICY_VIOLATION"
             ? t("contentPolicyViolation")
             : code === "MODERATION_UNAVAILABLE"
@@ -116,11 +118,13 @@ export function SequencerLipSyncPanel({
       } else {
         const failure = await res.json().catch(() => null) as { error?: { code?: string } } | null;
         const code = failure?.error?.code;
-        setNotice(code === "CONTENT_POLICY_VIOLATION"
-          ? t("contentPolicyViolation")
-          : code === "MODERATION_UNAVAILABLE"
-            ? t("moderationUnavailable")
-            : t("errorGeneric"));
+        setNotice(code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+          ? t("providerDisabled")
+          : code === "CONTENT_POLICY_VIOLATION"
+            ? t("contentPolicyViolation")
+            : code === "MODERATION_UNAVAILABLE"
+              ? t("moderationUnavailable")
+              : t("errorGeneric"));
       }
     } catch {
       setNotice(t("errorGeneric"));

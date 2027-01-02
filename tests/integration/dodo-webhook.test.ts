@@ -200,7 +200,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
     const [oldContract] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
     const [oldGrant] = await setup.db.select().from(creditGrants).where(eq(creditGrants.providerPaymentId, "payment-v1"));
     expect(oldContract?.planId).toBe(starter.id);
-    expect(oldGrant).toMatchObject({ mode: "test", totalCredits: 450 });
+    expect(oldGrant).toMatchObject({ mode: "test", totalCredits: 800 });
     expect(await setup.db.select().from(paymentWebhookFailures).where(eq(paymentWebhookFailures.eventId, "event-renewal-v1")))
       .toHaveLength(0);
 
@@ -662,7 +662,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
 
     const usageAfter = await readUsage(setup.db, account.id, new Date("2026-02-10T00:00:01.000Z"));
     expect(usageAfter.plan).toBe("explorer");
-    expect(usageAfter.available).toBe(30); // Only welcome credits remain; all annual subscription + dripped credits revoked
+    expect(usageAfter.available).toBe(45); // Only welcome credits remain; all annual subscription + dripped credits revoked
     expect(usageAfter.underReview).toBe(true);
   });
 

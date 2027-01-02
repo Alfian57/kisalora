@@ -20,6 +20,7 @@ import { createLogger } from "@/lib/logger";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import type { ActiveAiProvider } from "@/modules/generation/model-registry";
 import { buildElevenLabsApiBaseUrl, getEffectiveProviderConfig } from "./config-store";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const log = createLogger("provider-key-pool");
 const MAX_JSON_CREDENTIAL_BYTES = 65_536;
@@ -782,7 +783,14 @@ export async function executeWithProviderKey<T>(
     metadata: ProviderCredentialMetadata;
   }) => Promise<T>,
   options?: { preferredKeyId?: string | null },
-): Promise<{ result: T; keyId: string | null }> {
+): Promise<{
+  result: T;
+  keyId: string | null;
+  keyLabel?: string | null;
+  keyPrefix?: string | null;
+  failoverAttempts?: number;
+  failoverErrors?: string[];
+}> {
   const now = new Date();
   const enabledKeys = await db
     .select()
@@ -804,17 +812,34 @@ export async function executeWithProviderKey<T>(
     if (!decrypted) {
       throw new ApiError(503, "KEY_DECRYPT_FAILED", "errors.unavailable");
     }
-    const result = await operation({
-      secret: decrypted,
-      keyId: pinned.id,
-      credentialType: pinned.credentialType,
-      metadata: pinned.credentialMetadata ?? {},
-    });
-    await db
-      .update(providerApiKeys)
-      .set({ lastUsedAt: new Date(), updatedAt: new Date() })
-      .where(eq(providerApiKeys.id, pinned.id));
-    return { result, keyId: pinned.id };
+    try {
+      const result = await operation({
+        secret: decrypted,
+        keyId: pinned.id,
+        credentialType: pinned.credentialType,
+        metadata: pinned.credentialMetadata ?? {},
+      });
+      await db
+        .update(providerApiKeys)
+        .set({ lastUsedAt: new Date(), updatedAt: new Date() })
+        .where(eq(providerApiKeys.id, pinned.id));
+      return {
+        result,
+        keyId: pinned.id,
+        keyLabel: pinned.label,
+        keyPrefix: pinned.keyPrefix,
+        failoverAttempts: 0,
+      };
+    } catch (err) {
+      attachExecutionTelemetry(err, {
+        keyId: pinned.id,
+        keyLabel: pinned.label,
+        keyPrefix: pinned.keyPrefix,
+        failoverAttempts: 0,
+        authSource: "db_pool",
+      });
+      throw err;
+    }
   }
 
   if (enabledKeys.length === 0) {
@@ -847,10 +872,14 @@ export async function executeWithProviderKey<T>(
   const ordered = ready.length > 0 ? [...ready, ...cooling] : rotated;
 
   let lastError: unknown = null;
+  let lastCandidate: (typeof ordered)[number] | null = null;
   let outageAttempts = 0;
+  let failoverAttempts = 0;
+  const failoverErrors: string[] = [];
 
   for (let i = 0; i < ordered.length; i += 1) {
     const candidate = ordered[i]!;
+    lastCandidate = candidate;
     const nextCandidate = ordered.length > 1 ? ordered[(i + 1) % ordered.length]! : null;
 
     let decrypted: string | null;
@@ -872,6 +901,8 @@ export async function executeWithProviderKey<T>(
         "Stored credential failed decryption.",
         true,
       );
+      failoverAttempts += 1;
+      if (failoverErrors.length < 8) failoverErrors.push("KEY_DECRYPT_FAILED");
       lastError = new ApiError(503, "KEY_DECRYPT_FAILED", "errors.unavailable");
       continue;
     }
@@ -892,7 +923,14 @@ export async function executeWithProviderKey<T>(
           updatedAt: new Date(),
         })
         .where(eq(providerApiKeys.id, candidate.id));
-      return { result, keyId: candidate.id };
+      return {
+        result,
+        keyId: candidate.id,
+        keyLabel: candidate.label,
+        keyPrefix: candidate.keyPrefix,
+        failoverAttempts,
+        ...(failoverErrors.length > 0 ? { failoverErrors } : {}),
+      };
     } catch (err) {
       lastError = err;
       const isApiErr = err instanceof ProviderApiError;
@@ -906,15 +944,33 @@ export async function executeWithProviderKey<T>(
             code: err.code,
           });
         }
+        attachExecutionTelemetry(err, {
+          keyId: candidate.id,
+          keyLabel: candidate.label,
+          keyPrefix: candidate.keyPrefix,
+          failoverAttempts,
+          ...(failoverErrors.length > 0 ? { failoverErrors } : {}),
+          authSource: "db_pool",
+        });
         throw err;
       }
       if (!isApiErr && !isNetErr) {
+        attachExecutionTelemetry(err, {
+          keyId: candidate.id,
+          keyLabel: candidate.label,
+          keyPrefix: candidate.keyPrefix,
+          failoverAttempts,
+          ...(failoverErrors.length > 0 ? { failoverErrors } : {}),
+          authSource: "db_pool",
+        });
         throw err;
       }
 
       const category: ProviderErrorCategory = isApiErr ? err.category : "PROVIDER_OUTAGE";
       const errorCode = isApiErr ? err.code : "NETWORK_ERROR";
       const errorMessage = err instanceof Error ? err.message : "Provider request failed";
+      failoverAttempts += 1;
+      if (failoverErrors.length < 8) failoverErrors.push(errorCode);
 
       await recordKeyFailureAndAdvance(
         db,
@@ -942,9 +998,18 @@ export async function executeWithProviderKey<T>(
     }
   }
 
-  throw lastError instanceof Error
+  const finalError = lastError instanceof Error
     ? lastError
     : new ApiError(503, "ALL_PROVIDER_KEYS_EXHAUSTED", "errors.unavailable");
+  attachExecutionTelemetry(finalError, {
+    keyId: lastCandidate?.id ?? null,
+    keyLabel: lastCandidate?.label ?? null,
+    keyPrefix: lastCandidate?.keyPrefix ?? null,
+    failoverAttempts,
+    ...(failoverErrors.length > 0 ? { failoverErrors } : {}),
+    authSource: "db_pool",
+  });
+  throw finalError;
 }
 
 /**

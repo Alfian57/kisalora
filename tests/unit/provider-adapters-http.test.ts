@@ -9,17 +9,19 @@ vi.mock("@/modules/generation/providers/config-store", async (importOriginal) =>
   const actual = await importOriginal<typeof import("@/modules/generation/providers/config-store")>();
   return {
     ...actual,
-    getEffectiveProviderConfig: vi.fn(async (_db: Database, provider: "elevenlabs" | "vertex" | "alibaba") => ({
+    getEffectiveProviderConfig: vi.fn(async (_db: Database, provider: "elevenlabs" | "vertex" | "alibaba" | "nexabot") => ({
       provider,
       enabled: true,
-      billingMode: provider === "elevenlabs" ? "prepaid_credits" : "postpaid_metered",
+      billingMode: provider === "elevenlabs" || provider === "nexabot" ? "prepaid_credits" : "postpaid_metered",
       region: provider === "vertex" ? "global" : provider === "alibaba" ? "ap-southeast-1" : "global",
       endpointConfig:
         provider === "vertex"
           ? { authMode: "auto", projectId: "kisalora-test-proj", location: "global", videoLocation: "us-central1" }
           : provider === "alibaba"
             ? { region: "ap-southeast-1", endpointMode: "dashscope_intl" }
-            : { dataResidency: "global", webhookEnabled: true },
+            : provider === "nexabot"
+              ? { nexabotPlanMode: "credits" }
+              : { dataResidency: "global", webhookEnabled: true },
       maxJobMicroUsd: 5_000_000,
       dailyBudgetMicroUsd: 50_000_000,
       monthlyBudgetMicroUsd: 500_000_000,
@@ -38,7 +40,7 @@ vi.mock("@/modules/generation/providers/key-pool", async (importOriginal) => {
     executeWithProviderKey: vi.fn(
       async <T>(
         _db: Database,
-        provider: "elevenlabs" | "vertex" | "alibaba",
+        provider: "elevenlabs" | "vertex" | "alibaba" | "nexabot",
         executor: (ctx: {
           keyId: string | null;
           secret: string;
@@ -92,6 +94,7 @@ vi.mock("@/modules/generation/providers/vertex-auth", async (importOriginal) => 
 
 import { alibabaMediaAdapter, completeAlibabaLlm } from "@/modules/generation/providers/alibaba";
 import { elevenLabsMediaAdapter } from "@/modules/generation/providers/elevenlabs";
+import { nexabotMediaAdapter } from "@/modules/generation/providers/nexabot";
 import { completeVertexLlm, vertexMediaAdapter } from "@/modules/generation/providers/vertex";
 
 const fakeDb = {} as unknown as Database;
@@ -463,5 +466,174 @@ describe("ElevenLabs Creator HTTP adapter contracts", () => {
     expect(receivedVariation).toBe("two_stems_v1");
     expect((await readFile(outPath)).toString("utf8")).toBe("ID3vocals-track");
     expect(outcome.kind === "direct_file" && outcome.additionalStems?.some((s) => /instrumental/i.test(s.label))).toBe(true);
+  });
+
+  it("enforces Vertex Veo 422 mutual exclusion, sends Vertex Gemini audio inlineData, and routes Alibaba Wan 2.7 to wan2.7-r2v in reference_ingredients mode", async () => {
+    const dir = await makeTempDir();
+    const img1 = join(dir, "ref1.png");
+    const img2 = join(dir, "ref2.png");
+    const endImg = join(dir, "end.png");
+    const outPath = join(dir, "out.mp4");
+    const samplePng = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 60, g: 100, b: 70 } },
+    }).png().toBuffer();
+    await Promise.all([writeFile(img1, samplePng), writeFile(img2, samplePng), writeFile(endImg, samplePng)]);
+
+    // 1. Vertex Veo MUST hard-reject mixing >1 references + endReference before making any outbound call
+    const veoFetch = vi.fn();
+    vi.stubGlobal("fetch", veoFetch);
+    await expect(
+      vertexMediaAdapter.submitOrExecute(
+        fakeDb,
+        {
+          jobId: "job-veo-mixed-1",
+          modelCode: "video-veo-fast-8s",
+          parameters: { prompt: "Walk through courtyard", durationSeconds: 8, aspectRatio: "16:9", resolution: "720p" },
+          references: [
+            { path: img1, mime: "image/png", role: "character_face", label: "Bram" },
+            { path: img2, mime: "image/png", role: "location", label: "Courtyard" },
+          ],
+          endReference: { path: endImg, mime: "image/png" },
+          audioReference: null,
+          videoReference: null,
+        },
+        outPath,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_VIDEO_INPUT_MODE" });
+    expect(veoFetch).not.toHaveBeenCalled();
+
+    // 2. Vertex Gemini Multimodal LLM encodes `audio` as inlineData for Semantic Audio-Visual Audit
+    let vertexAudioBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        vertexAudioBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"bgmLeakDetected":false}' }] } }],
+            usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 20 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const llmRes = await completeVertexLlm(fakeDb, {
+      modelCode: "llm-gemini-flash",
+      jsonMode: true,
+      messages: [
+        {
+          role: "user",
+          content: "Audit audio for leaked background music",
+          audio: [{ mimeType: "audio/mpeg", base64Data: Buffer.from("ID3fakeaudio").toString("base64") }],
+        },
+      ],
+    });
+    expect(llmRes.text).toContain("bgmLeakDetected");
+    const parts = ((vertexAudioBody as { contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string } }> }> } | null)
+      ?.contents?.[0]?.parts ?? []);
+    expect(parts.some((p) => p.inlineData?.mimeType === "audio/mpeg")).toBe(true);
+
+    // 3. Alibaba video-wan-standard routes to wan2.7-r2v in reference_ingredients mode with positional labels
+    let aliPayload: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        aliPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({ output: { task_id: "ali-r2v-task-123" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const aliRes = await alibabaMediaAdapter.submitOrExecute(
+      fakeDb,
+      {
+        jobId: "job-ali-r2v-1",
+        modelCode: "video-wan-standard",
+        parameters: {
+          prompt: "Bram inspects the compass in the stone courtyard",
+          durationSeconds: 5,
+          aspectRatio: "16:9",
+          videoInputMode: "reference_ingredients",
+        },
+        references: [
+          { path: img1, mime: "image/png", role: "character_face", label: "Bram" },
+          { path: img2, mime: "image/png", role: "location", label: "Courtyard" },
+        ],
+        endReference: null,
+        audioReference: null,
+        videoReference: null,
+      },
+      outPath,
+    );
+    expect(aliRes).toMatchObject({ kind: "async_submitted", requestId: "ali-r2v-task-123" });
+    expect((aliPayload as { model?: string } | null)?.model).toBe("wan2.7-r2v");
+    const aliPrompt = String((aliPayload as { input?: { prompt?: string } } | null)?.input?.prompt ?? "");
+    expect(aliPrompt).toContain("Image 1");
+    expect(aliPrompt).toContain("Image 2");
+  });
+});
+
+describe("IT2-03 & IT2-04 provider error & wake-key contracts", () => {
+  it("classifies terminal NexaBot poll failures as 422 BAD_REQUEST non-failover (IT2-03)", async () => {
+    const dir = await makeTempDir();
+    const outPath = join(dir, "nexabot-fail.mp4");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({ ok: true, status: "failed", error: "Upstream policy rejected prompt" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+    await expect(
+      nexabotMediaAdapter.waitForAsyncResult!(fakeDb, "nexabot_video", "nb-req-failed-1", {
+        modelCode: "video-nexabot-omni",
+        capabilities: {},
+        keyId: "key-nexabot-1",
+        directOutputPath: outPath,
+      }),
+    ).rejects.toMatchObject({
+      name: "ProviderApiError",
+      status: 422,
+      code: "NEXABOT_JOB_FAILED",
+      category: "BAD_REQUEST",
+      shouldFailover: false,
+    });
+  });
+
+  it("consumes ElevenLabs webhook wake hint once via cacheDeleteRaw instead of busy-looping (IT2-04)", async () => {
+    const { cacheSetRaw, cacheGetRaw, clearLocalCacheForTests } = await import("@/lib/cache/cache-service");
+    clearLocalCacheForTests();
+    const dir = await makeTempDir();
+    const outPath = join(dir, "eleven-wake.mp4");
+    const requestId = "el-wake-req-1";
+    await cacheSetRaw("elevenlabs-webhook-wake", requestId, "1", 120);
+
+    let pollCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        pollCount += 1;
+        return new Response(
+          JSON.stringify({
+            status: pollCount >= 2 ? "completed" : "processing",
+            outputs: pollCount >= 2 ? [{ video_url: "https://api.elevenlabs.io/v1/result.mp4" }] : undefined,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const res = await elevenLabsMediaAdapter.waitForAsyncResult!(fakeDb, "lipsync", requestId, {
+      modelCode: "video-lipsync",
+      capabilities: {},
+      keyId: "key-elevenlabs-1",
+      directOutputPath: outPath,
+    });
+    expect(res).toMatchObject({ kind: "url", url: "https://api.elevenlabs.io/v1/result.mp4" });
+    expect(pollCount).toBe(2);
+    expect(await cacheGetRaw("elevenlabs-webhook-wake", requestId)).toBeNull();
   });
 });

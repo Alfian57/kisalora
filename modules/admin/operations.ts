@@ -137,7 +137,7 @@ async function withAccountUsage<T extends Pick<typeof user.$inferSelect, keyof t
       ),
     db.select({ ownerUserId: creditGrants.ownerUserId,
       available: sql<number>`coalesce(sum(case
-        when ${creditGrants.expiresAt} is null or ${creditGrants.expiresAt} > ${now}
+        when ${creditGrants.revokedAt} is null and (${creditGrants.expiresAt} is null or ${creditGrants.expiresAt} > ${now})
         then ${creditLedger.availableDelta} else 0 end), 0)`.mapWith(Number),
       reserved: sql<number>`coalesce(sum(${creditLedger.reservedDelta}), 0)`.mapWith(Number),
     }).from(creditGrants).innerJoin(creditLedger, eq(creditLedger.grantId, creditGrants.id))
@@ -300,7 +300,7 @@ export async function resolveReconciliationJob(
 ) {
   const db = getDatabase();
   const now = new Date();
-  return db.transaction(async (tx) => {
+  const { result, unreadyAssetToDelete } = await db.transaction(async (tx) => {
     const [jobMeta] = await tx
       .select({ ownerUserId: generationJobs.ownerUserId })
       .from(generationJobs)
@@ -354,7 +354,7 @@ export async function resolveReconciliationJob(
           note: input.note,
         },
       });
-      return requeued;
+      return { result: requeued, unreadyAssetToDelete: null };
     }
 
     const [unreadyAsset] = await tx
@@ -362,9 +362,6 @@ export async function resolveReconciliationJob(
       .from(storedImages)
       .where(and(eq(storedImages.generationJobId, jobId), isNull(storedImages.readyAt)))
       .limit(1);
-    if (unreadyAsset) {
-      await deleteAssetObject(job.ownerUserId, job.universeId, unreadyAsset.assetType, unreadyAsset.id).catch(() => undefined);
-    }
 
     await releaseGeneration(tx, job.ownerUserId, jobId, "FAILED", now, "ADMIN_RELEASED");
     const [released] = await tx
@@ -383,6 +380,26 @@ export async function resolveReconciliationJob(
         note: input.note,
       },
     });
-    return released;
+    return {
+      result: released,
+      unreadyAssetToDelete: unreadyAsset
+        ? {
+            ownerUserId: job.ownerUserId,
+            universeId: job.universeId,
+            assetType: unreadyAsset.assetType,
+            id: unreadyAsset.id,
+          }
+        : null,
+    };
   });
+
+  if (unreadyAssetToDelete) {
+    await deleteAssetObject(
+      unreadyAssetToDelete.ownerUserId,
+      unreadyAssetToDelete.universeId,
+      unreadyAssetToDelete.assetType,
+      unreadyAssetToDelete.id,
+    ).catch(() => undefined);
+  }
+  return result;
 }

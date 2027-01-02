@@ -29,9 +29,9 @@ function Frame({ asset, title }: { asset: Asset; title: string }) {
       : <audio controls preload="none" aria-label={title} src={src} />}</div>;
 }
 
-export async function ShotStage({ actorId, path, editable, story, shot, people, media, generator, shotAiLocked = false, planCode = "explorer", voiceMode }: {
+export async function ShotStage({ actorId, path, editable, story, shot, people, media, generator, shotAiLocked = false, videoPreviewAllowed = true, planCode = "explorer", voiceMode }: {
   actorId: string; path: string; editable: boolean; story: Board; shot: Shot; people: Person[]; media: Asset[];
-  generator?: GeneratorOptions; shotAiLocked?: boolean; planCode?: string; voiceMode: boolean;
+  generator?: GeneratorOptions; shotAiLocked?: boolean; videoPreviewAllowed?: boolean; planCode?: string; voiceMode: boolean;
 }) {
   const [t, ai, copy, check, jobs, voiceProfiles] = await Promise.all([
     getTranslations("production"), getTranslations("aiStudio"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id), listVoiceProfiles(actorId, story.universeId),
@@ -64,13 +64,22 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
     {!voiceMode && (
       <ShotPreviewActions
         shotId={shot.id}
+        sceneId={shot.sceneId}
+        shotTitle={shot.title}
         shotPrompt={shot.visualPrompt || shot.action || shot.title}
+        shotDurationMs={shot.durationMs}
+        characterVersionId={shot.characterVersionId}
+        characterPosture={shot.production.characterPosture}
+        scaleAnchorNote={shot.production.scaleAnchorNote}
+        cameraAngle={shot.production.cameraAngle}
+        lighting={shot.production.lighting}
         pictureId={shot.production.pictureId}
         videoId={shot.production.videoId}
         previewPictureId={shot.production.previewPictureId}
         previewVideoId={shot.production.previewVideoId}
         editable={editable}
-        canGenerate={Boolean(generator)}
+        canGenerate={Boolean(generator) && videoPreviewAllowed}
+        planCode={planCode}
         provider={generator?.provider ?? "mock"}
       />
     )}
@@ -98,7 +107,17 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
     {jobs.some((job) => !terminalStatuses.has(job.status)) && <FollowTakes />}
     {jobs.length > 0 && <div className={css.tight}>
       {jobs.slice(-5).reverse().map((job) => <p className={css.muted} key={job.jobId}>
-        {job.code} · {job.provider === "mock" ? copy.generation.mock : copy.generation.providerElevenLabs} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
+        {job.code} · {job.provider === "mock"
+          ? copy.generation.mock
+          : job.provider === "elevenlabs"
+            ? copy.generation.providerElevenLabs
+            : job.provider === "vertex"
+              ? "Vertex AI"
+              : job.provider === "alibaba"
+                ? "Alibaba Model Studio"
+                : job.provider === "nexabot"
+                  ? "NexaBot"
+                  : "LLM"} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
       </p>)}
     </div>}
     {available.length > 0 && <>

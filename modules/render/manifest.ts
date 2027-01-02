@@ -32,8 +32,12 @@ export function matchesRequest(
   if ("retryJobId" in request) return request.retryJobId === saved.retryJobId;
   if (saved.retryJobId || job.universeId !== request.universeId) return false;
   const savedQuality = saved.qualityHeight ?? Math.min(saved.width, saved.height);
+  const savedPreset = saved.masterAudioPreset ?? "raw";
+  const reqPreset = request.masterAudioPreset ?? "raw";
   return saved.schemaVersion === 2 && saved.storyId === request.storyId && saved.revision === request.revision
-    && savedQuality === request.height && isDeepStrictEqual(saved.range, request.range);
+    && savedQuality === request.height && savedPreset === reqPreset
+    && Boolean(saved.antiBandingExport) === Boolean(request.antiBandingExport)
+    && isDeepStrictEqual(saved.range, request.range);
 }
 
 export async function snapshotManifest(tx: Transaction, input: TimelineRenderRequest): Promise<LayeredRenderManifest> {
@@ -57,6 +61,9 @@ export async function snapshotManifest(tx: Transaction, input: TimelineRenderReq
     range,
     durationMs: range.endMs - range.startMs,
     qualityHeight: input.height,
+    ...(input.masterAudioPreset && input.masterAudioPreset !== "raw" ? { masterAudioPreset: input.masterAudioPreset } : {}),
+    ...(input.embedAiProvenance ? { provenanceComment: `Kisalora AI Studio · story:${input.storyId} · rev:${input.revision} · contains_ai_generated_media:true` } : {}),
+    ...(input.antiBandingExport ? { antiBandingExport: true } : {}),
     ...dimensions(composition.aspectRatio, input.height),
   };
 }

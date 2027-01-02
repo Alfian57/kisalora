@@ -255,7 +255,7 @@ export async function replyToUserTicket(
       .select()
       .from(supportTickets)
       .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.userId, userId)))
-      .limit(1);
+      .for("update");
 
     if (!ticket) {
       throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -308,7 +308,7 @@ export async function updateUserTicketStatus(
       .select()
       .from(supportTickets)
       .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.userId, userId)))
-      .limit(1);
+      .for("update");
 
     if (!ticket) {
       throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -535,7 +535,7 @@ export async function updateAdminTicket(
       .select()
       .from(supportTickets)
       .where(eq(supportTickets.id, ticketId))
-      .limit(1);
+      .for("update");
 
     if (!ticket) {
       throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -614,7 +614,7 @@ export async function replyToAdminTicket(
       .select()
       .from(supportTickets)
       .where(eq(supportTickets.id, ticketId))
-      .limit(1);
+      .for("update");
 
     if (!ticket) {
       throw new ApiError(404, "NOT_FOUND", "errors.notFound");

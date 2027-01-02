@@ -28,6 +28,40 @@ function isPrivateIpv4(octets: number[]): boolean {
   return false;
 }
 
+function parseIpv6Hextets(rawIp: string): number[] | null {
+  const halves = rawIp.split("::");
+  if (halves.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(":");
+    const hextets: number[] = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]!;
+      if (part.includes(".")) {
+        if (i !== parts.length - 1) return null;
+        const v4 = parseIpv4(part);
+        if (!v4) return null;
+        hextets.push(((v4[0]! << 8) | v4[1]!) & 0xffff, ((v4[2]! << 8) | v4[3]!) & 0xffff);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        hextets.push(Number.parseInt(part, 16));
+      }
+    }
+    return hextets;
+  };
+
+  if (halves.length === 1) {
+    const full = parseSide(halves[0]!);
+    return full && full.length === 8 ? full : null;
+  }
+
+  const left = parseSide(halves[0]!);
+  const right = parseSide(halves[1]!);
+  if (!left || !right || left.length + right.length >= 8) return null;
+  return [...left, ...Array<number>(8 - left.length - right.length).fill(0), ...right];
+}
+
 export function isPrivateOrReservedIp(rawIp: string): boolean {
   const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, "");
   const version = isIP(ip);
@@ -37,35 +71,33 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     return !octets || isPrivateIpv4(octets);
   }
 
-  // IPv6 checks
+  // Canonical 128-bit IPv6 parsing (handles expanded zeros, :: compression, and embedded IPv4)
   const withoutZone = ip.split("%")[0] ?? ip;
-  if (withoutZone === "::" || withoutZone === "::1") return true;
+  const h = parseIpv6Hextets(withoutZone);
+  if (!h) return true;
 
-  // Handle IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-  if (withoutZone.startsWith("::ffff:")) {
-    const tail = withoutZone.slice(7);
-    const v4 = parseIpv4(tail);
-    if (v4) return isPrivateIpv4(v4);
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
-    if (hexMatch) {
-      const hi = Number.parseInt(hexMatch[1], 16);
-      const lo = Number.parseInt(hexMatch[2], 16);
-      return isPrivateIpv4([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-    }
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+    number, number, number, number, number, number, number, number,
+  ];
+  // ::/128 (unspecified), ::1/128 (loopback), and deprecated ::/96 IPv4-compatible addresses
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+  // IPv4-mapped IPv6 (::ffff:0:0/96)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) {
+    return isPrivateIpv4([(h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff]);
+  }
+  // IPv4-translated (::ffff:0:0:0/96)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+  // NAT64 (64:ff9b::/96 and 64:ff9b:1::/48)
+  if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001)) {
     return true;
   }
-
-  const firstHextet = Number.parseInt(withoutZone.split(":")[0] || "0", 16);
-  if (Number.isNaN(firstHextet)) return true;
-  if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
-  if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((firstHextet & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
-  if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-  if (firstHextet === 0x0064 && withoutZone.startsWith("64:ff9b:")) return true; // NAT64
-  if (firstHextet === 0x0100 && withoutZone.startsWith("100::")) return true; // 100::/64 discard
-  if (firstHextet === 0x2001 && withoutZone.startsWith("2001:db8:")) return true; // Documentation
-  if (firstHextet === 0x2001 && (withoutZone.startsWith("2001:0:") || withoutZone.startsWith("2001::"))) return true; // 2001::/32 Teredo
-  if (firstHextet === 0x2002) return true; // 2002::/16 6to4
+  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true; // 100::/64 discard
+  if (h0 === 0x2001 && (h1 === 0x0000 || h1 === 0x0db8)) return true; // Teredo & Documentation
+  if (h0 === 0x2002) return true; // 2002::/16 6to4
+  if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((h0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((h0 & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
+  if ((h0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   return false;
 }
 
@@ -124,6 +156,24 @@ export async function assertSafePublicHttpsUrl(
 }
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const SENSITIVE_REDIRECT_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "x-api-key",
+  "xi-api-key",
+]);
+
+function stripSensitiveHeaders(headers?: Record<string, string>): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!SENSITIVE_REDIRECT_HEADERS.has(key.toLowerCase())) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
 
 export async function fetchSafePublicHttps(
   rawUrl: string,
@@ -138,6 +188,7 @@ export async function fetchSafePublicHttps(
   const resolveDns = options?.resolveDns ?? defaultResolver;
   const maxRedirects = options?.maxRedirects ?? 0;
   let currentUrl = rawUrl;
+  let currentHeaders = options?.headers ? { ...options.headers } : undefined;
 
   for (let attempt = 0; attempt <= maxRedirects; attempt += 1) {
     const { parsed, addresses } = await resolveSafePublicHttpsUrl(currentUrl, allowedHostSuffixes, resolveDns);
@@ -155,7 +206,7 @@ export async function fetchSafePublicHttps(
           path: `${parsed.pathname}${parsed.search}`,
           method: "GET",
           servername: parsed.hostname,
-          headers: options?.headers,
+          headers: currentHeaders,
           signal: options?.signal,
           lookup: (_host, lookupOpts, cb) => {
             if (typeof lookupOpts === "object" && lookupOpts && "all" in lookupOpts && lookupOpts.all) {
@@ -187,7 +238,11 @@ export async function fetchSafePublicHttps(
       if (attempt >= maxRedirects || !location) {
         throw new Error("External URL redirect is not permitted.");
       }
-      currentUrl = new URL(location, parsed).toString();
+      const nextParsed = new URL(location, parsed);
+      if (nextParsed.origin !== parsed.origin) {
+        currentHeaders = stripSensitiveHeaders(currentHeaders);
+      }
+      currentUrl = nextParsed.toString();
       continue;
     }
 

@@ -29,7 +29,10 @@ export async function POST(request: Request) {
   });
 
   if (response.ok && encoded) {
-    const nextRes = NextResponse.json(await response.json(), { status: response.status });
+    const nextRes = NextResponse.json(await response.json(), {
+      status: response.status,
+      headers: { "Cache-Control": "private, no-store" },
+    });
     nextRes.cookies.set(REFERRAL_COOKIE_NAME, encoded, {
       httpOnly: true,
       maxAge: REFERRAL_COOKIE_MAX_AGE_SECONDS,

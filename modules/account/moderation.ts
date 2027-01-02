@@ -11,6 +11,7 @@ import {
   generationJobs,
   mockSubscriptions,
   renderJobs,
+  storedImages,
   user,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
@@ -116,42 +117,10 @@ async function closePendingAppeal(tx: Transaction, banId: string, now: Date, act
 export async function changeAccountBan(actorId: string, userId: string, input: AccountBanInput) {
   const db = getDatabase();
   const isPermanentBan = input.action === "ban" && input.durationDays === null;
-
-  // Cancel remote Dodo recurring billing before committing a permanent ban so banned
-  // customers are not silently rebilled.
-  const failedRemoteCancels: Array<{ subscriptionId: string; paymentMode: "test" | "live" }> = [];
-  if (isPermanentBan) {
-    const activeRemoteSubs = await db
-      .select({
-        paymentMode: mockSubscriptions.paymentMode,
-        providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
-        cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
-      })
-      .from(mockSubscriptions)
-      .where(
-        and(
-          eq(mockSubscriptions.ownerUserId, userId),
-          isNull(mockSubscriptions.endedAt),
-          isNotNull(mockSubscriptions.providerSubscriptionId),
-        ),
-      );
-    for (const sub of activeRemoteSubs) {
-      if (sub.cancelAtPeriodEnd || !sub.providerSubscriptionId) continue;
-      if (sub.paymentMode !== "test" && sub.paymentMode !== "live") continue;
-      try {
-        await dodoClient(sub.paymentMode).subscriptions.update(sub.providerSubscriptionId, {
-          cancel_at_next_billing_date: true,
-        });
-      } catch {
-        failedRemoteCancels.push({
-          subscriptionId: sub.providerSubscriptionId,
-          paymentMode: sub.paymentMode,
-        });
-      }
-    }
-  }
+  const currentPayMode = getPaymentProviderMode();
 
   let creatorSlug: string | null = null;
+  const subsToCancel: Array<{ subscriptionId: string; paymentMode: "test" | "live" }> = [];
   const result = await db.transaction(async (tx) => {
     await lockCustomer(tx, userId);
     const now = new Date();
@@ -187,10 +156,22 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
         for (const job of activeGenJobs) {
           await releaseGeneration(tx, userId, job.id, "CANCELLED", now, "ACCOUNT_BANNED");
         }
-        await tx
+        const cancelledRenders = await tx
           .update(renderJobs)
           .set({ status: "FAILED", errorCode: "ACCOUNT_BANNED", attempt: null, updatedAt: now })
-          .where(and(eq(renderJobs.ownerUserId, userId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])));
+          .where(and(eq(renderJobs.ownerUserId, userId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])))
+          .returning({ outputAssetId: renderJobs.outputAssetId });
+        if (cancelledRenders.length > 0) {
+          await tx
+            .update(storedImages)
+            .set({ bytes: 1 })
+            .where(
+              and(
+                inArray(storedImages.id, cancelledRenders.map((r) => r.outputAssetId)),
+                isNull(storedImages.readyAt),
+              ),
+            );
+        }
         await tx
           .update(exportJobs)
           .set({ status: "EXPIRED", errorCode: "ACCOUNT_BANNED", attemptToken: null, storageKey: null, updatedAt: now })
@@ -201,23 +182,34 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
               inArray(exportJobs.status, ["QUEUED", "PROCESSING"]),
             ),
           );
+        const activeRemoteSubs = await tx
+          .select({
+            paymentMode: mockSubscriptions.paymentMode,
+            providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
+            cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+          })
+          .from(mockSubscriptions)
+          .where(
+            and(
+              eq(mockSubscriptions.ownerUserId, userId),
+              isNull(mockSubscriptions.endedAt),
+              isNotNull(mockSubscriptions.providerSubscriptionId),
+            ),
+          );
+        if (paymentAvailable() && (currentPayMode === "test" || currentPayMode === "live")) {
+          for (const sub of activeRemoteSubs) {
+            if (sub.cancelAtPeriodEnd || !sub.providerSubscriptionId) continue;
+            if (sub.paymentMode !== currentPayMode) continue;
+            subsToCancel.push({
+              subscriptionId: sub.providerSubscriptionId,
+              paymentMode: currentPayMode,
+            });
+          }
+        }
         await tx
           .update(mockSubscriptions)
           .set({ cancelAtPeriodEnd: true, updatedAt: now })
           .where(and(eq(mockSubscriptions.ownerUserId, userId), isNull(mockSubscriptions.endedAt)));
-        if (failedRemoteCancels.length > 0) {
-          await tx
-            .insert(billingReviews)
-            .values(
-              failedRemoteCancels.map((fc) => ({
-                ownerUserId: userId,
-                providerPaymentId: fc.subscriptionId.slice(0, 80),
-                paymentMode: fc.paymentMode,
-                reasonCode: "ACCOUNT_BAN_CANCEL_FAILED",
-              })),
-            )
-            .onConflictDoNothing();
-        }
       }
 
       await recordConfigAudit(tx, { actorUserId: actorId, action: "account.banned", entityType: "account", entityId: userId,
@@ -231,6 +223,33 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
       extra: { banId: current.id } });
     return { ban: null };
   });
+
+  // Cancel remote Dodo recurring billing AFTER committing the ban so failed or
+  // conflicting ban requests never cancel an active customer's subscription.
+  const failedRemoteCancels: Array<{ subscriptionId: string; paymentMode: "test" | "live" }> = [];
+  for (const sub of subsToCancel) {
+    try {
+      await dodoClient(sub.paymentMode).subscriptions.update(sub.subscriptionId, {
+        cancel_at_next_billing_date: true,
+      });
+    } catch {
+      failedRemoteCancels.push(sub);
+    }
+  }
+  if (failedRemoteCancels.length > 0) {
+    await db
+      .insert(billingReviews)
+      .values(
+        failedRemoteCancels.map((fc) => ({
+          ownerUserId: userId,
+          providerPaymentId: fc.subscriptionId.slice(0, 80),
+          paymentMode: fc.paymentMode,
+          reasonCode: "ACCOUNT_BAN_CANCEL_FAILED",
+        })),
+      )
+      .onConflictDoNothing()
+      .catch(() => undefined);
+  }
 
   const tagsToInvalidate = [
     CacheTag.templateLibrary,

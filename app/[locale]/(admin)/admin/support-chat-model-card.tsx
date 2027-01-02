@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useLocale } from "next-intl";
 import { useId, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
@@ -10,6 +11,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
+import { getProviderDisplayName } from "@/modules/generation/model-registry";
 import {
   supportChatSettingSchema,
   type SupportChatMode,
@@ -37,10 +39,14 @@ export function SupportChatModelCard({
   copy: Copy;
 }) {
   const router = useRouter();
+  const isId = useLocale() === "id";
   const titleId = useId();
   const [mode, setMode] = useState<SupportChatMode>(summary.settings.mode);
   const [modelCode, setModelCode] = useState(
-    summary.settings.modelCode ?? llmModels[0]?.code ?? "llm-qwen-flash",
+    summary.settings.modelCode
+    ?? llmModels.find((m) => m.providerEnabled !== false && m.enabled)?.code
+    ?? llmModels[0]?.code
+    ?? "llm-qwen-flash",
   );
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(summary.settings.maxOutputTokens));
   const [temperature, setTemperature] = useState(String(summary.settings.temperature));
@@ -48,10 +54,12 @@ export function SupportChatModelCard({
   const [error, setError] = useState("");
 
   const activeCatalogModel = llmModels.find((m) => m.code === modelCode);
+  const effectiveRuntime = summary.effectiveRuntime;
+  const isFailingOver = Boolean(effectiveRuntime?.fallbackFromModelCode);
   const runtimeTone =
     mode === "rag_only"
       ? "neutral"
-      : summary.llmProviderMode === "mock"
+      : isFailingOver || summary.llmProviderMode === "mock"
         ? "warning"
         : "success";
   const modeHelpText = mode === "rag_only" ? copy.supportChatRagOnlyNote : copy.supportChatCatalogNote;
@@ -134,6 +142,18 @@ export function SupportChatModelCard({
         </div>
       </header>
 
+      {isFailingOver && effectiveRuntime && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {effectiveRuntime.mode === "rag_only"
+            ? (isId
+                ? `Model tersimpan (${effectiveRuntime.fallbackFromModelCode}) tidak tersedia karena provider AI dinonaktifkan. Support Chat otomatis berjalan dalam mode RAG-only sampai ada provider LLM yang aktif.`
+                : `Configured model (${effectiveRuntime.fallbackFromModelCode}) is unavailable because its AI provider is disabled. Support Chat automatically fell back to RAG-only until an LLM provider is re-enabled.`)
+            : (isId
+                ? `Model tersimpan (${effectiveRuntime.fallbackFromModelCode}) sedang nonaktif/provider mati — Support Chat otomatis failover ke ${effectiveRuntime.displayName}.`
+                : `Configured model (${effectiveRuntime.fallbackFromModelCode}) is unavailable — Support Chat automatically failed over to ${effectiveRuntime.displayName}.`)}
+        </p>
+      )}
+
       <div className={styles.supportChatFields} data-mode={mode}>
         <label>
           <FieldCaption required>{copy.supportChatModeLabel}</FieldCaption>
@@ -158,14 +178,22 @@ export function SupportChatModelCard({
               ariaLabel={copy.supportChatModelLabel}
               disabled={busy}
               value={modelCode}
-              options={llmModels.map((model) => ({
-                code: model.code,
-                displayName: model.displayName ?? model.code,
-                endpoint: model.endpoint,
-                subtitle: `${model.provider === "vertex" ? "Vertex AI" : "Alibaba"} · ${model.endpoint || model.code}`,
-                locked: !model.enabled,
-                lockLabel: !model.enabled ? copy.modelOff : undefined,
-              }))}
+              options={llmModels.map((model) => {
+                const providerOff = model.providerEnabled === false;
+                const locked = providerOff || !model.enabled;
+                return {
+                  code: model.code,
+                  displayName: model.displayName ?? model.code,
+                  endpoint: model.endpoint,
+                  subtitle: `${getProviderDisplayName(model.provider, { short: true })} · ${model.endpoint || model.code}`,
+                  locked,
+                  lockLabel: providerOff
+                    ? (isId ? "Provider Nonaktif" : "Provider Off")
+                    : !model.enabled
+                      ? copy.modelOff
+                      : undefined,
+                };
+              })}
               onChange={(code) => setModelCode(code)}
             />
           </div>

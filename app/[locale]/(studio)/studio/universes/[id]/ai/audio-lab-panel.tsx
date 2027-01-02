@@ -30,18 +30,24 @@ type VoiceOption = { id: string; label: string; group: "project" | "curated" };
 
 const DEFAULT_SPEAKER_VOICES = ["Rachel", "Adam", "Bella", "Antoni", "Elli", "Josh", "Charlotte", "Sam"] as const;
 
-const TOOL_MODEL_MAP: Record<AudioToolId, string> = {
-  tts: "voice-v3",
-  dialogue: "audio-dialogue",
-  sfx: "audio-sfx",
-  music: "audio-music",
-  video_to_music: "audio-video-to-music",
-  stem_separation: "audio-stem-separation",
-  audio_isolation: "audio-isolation",
-  voice_changer: "audio-voice-changer",
-  voice_design: "audio-voice-design",
-  dubbing: "audio-dubbing",
+const TOOL_MODEL_CANDIDATES: Record<AudioToolId, readonly string[]> = {
+  tts: ["voice-v3", "voice-en", "voice-id", "voice-flash", "voice-nexabot"],
+  dialogue: ["audio-dialogue"],
+  sfx: ["audio-sfx", "audio-nexabot-sfx"],
+  music: ["audio-music", "audio-nexabot-music"],
+  video_to_music: ["audio-video-to-music"],
+  stem_separation: ["audio-stem-separation"],
+  audio_isolation: ["audio-isolation"],
+  voice_changer: ["audio-voice-changer"],
+  voice_design: ["audio-voice-design"],
+  dubbing: ["audio-dubbing"],
 };
+
+function resolveToolModelCode(toolId: AudioToolId, availableSet: Set<string> | null): string | null {
+  const candidates = TOOL_MODEL_CANDIDATES[toolId];
+  if (!availableSet) return candidates[0] ?? null;
+  return candidates.find((code) => availableSet.has(code)) ?? null;
+}
 
 const quoteSchema = z.object({
   data: z.object({
@@ -65,6 +71,7 @@ export function AudioLabPanel({
   audios,
   voiceOptions = [],
   restrictedMediaAllowed,
+  availableModelCodes,
   onJobCreated,
 }: {
   universeId: string;
@@ -77,6 +84,7 @@ export function AudioLabPanel({
   audios: MediaOption[];
   voiceOptions?: VoiceOption[];
   restrictedMediaAllowed: boolean;
+  availableModelCodes?: string[];
   onJobCreated?: (jobId: string) => void;
 }) {
   const locale = useLocale();
@@ -84,11 +92,23 @@ export function AudioLabPanel({
   const t = useTranslations("aiStudio");
   const router = useRouter();
   const { params, pushLocal } = useBrowseUrl();
+  const availableSet = useMemo(
+    () => (availableModelCodes ? new Set(availableModelCodes) : null),
+    [availableModelCodes],
+  );
   const urlTool = params.get("audioTool") as AudioToolId | null;
-  const allowedTool = (id: AudioToolId) => restrictedMediaAllowed || (id !== "voice_changer" && id !== "dubbing");
-  const validTool = urlTool && urlTool in TOOL_MODEL_MAP && allowedTool(urlTool) ? urlTool : "sfx";
+  const allowedTool = (id: AudioToolId) =>
+    (restrictedMediaAllowed || (id !== "voice_changer" && id !== "dubbing"))
+    && resolveToolModelCode(id, availableSet) !== null;
+  const allToolIds: readonly AudioToolId[] = [
+    "sfx", "music", "dialogue", "tts", "video_to_music",
+    "stem_separation", "audio_isolation", "voice_changer", "voice_design", "dubbing",
+  ];
+  const visibleToolIds = allToolIds.filter((id) => allowedTool(id));
+  const fallbackTool: AudioToolId = visibleToolIds[0] ?? "sfx";
+  const validTool = urlTool && urlTool in TOOL_MODEL_CANDIDATES && allowedTool(urlTool) ? urlTool : fallbackTool;
   const [tool, setTool] = useState<AudioToolId>(validTool);
-  if (urlTool && validTool !== tool) {
+  if ((urlTool && validTool !== tool) || (visibleToolIds.length > 0 && !allowedTool(tool))) {
     setTool(validTool);
   }
   const [prompt, setPrompt] = useState("");
@@ -152,7 +172,19 @@ export function AudioLabPanel({
     );
   }
 
-  const modelCode = TOOL_MODEL_MAP[tool];
+  if (visibleToolIds.length === 0) {
+    return (
+      <StudioHubEmpty
+        embedded
+        headingLevel={3}
+        icon="mic"
+        title={t("audioLab.heading")}
+        description={t("providerDisabled")}
+      />
+    );
+  }
+
+  const modelCode = resolveToolModelCode(tool, availableSet) ?? TOOL_MODEL_CANDIDATES[tool][0]!;
   const needsVideo = tool === "video_to_music" || tool === "dubbing";
   const needsAudio = tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer";
   const consentSatisfied = provider !== "live" || consent;
@@ -260,6 +292,7 @@ export function AudioLabPanel({
         const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
         if (code === "PLAN_LIMIT_REACHED") setError(t("lockedBody", { plan: planCode }));
+        else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") setError(t("providerDisabled"));
         else if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
         else if (code === "MODERATION_UNAVAILABLE") setError(t("moderationUnavailable"));
         else if (code === "UNSUPPORTED_VOICE") setError(t("unsupportedVoice"));
@@ -288,7 +321,8 @@ export function AudioLabPanel({
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
-        if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
+        if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") setError(t("providerDisabled"));
+        else if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
         else if (code === "MODERATION_UNAVAILABLE") setError(t("moderationUnavailable"));
         else if (code === "UNSUPPORTED_VOICE") setError(t("unsupportedVoice"));
         else setError(body?.error?.message || t("requestFailed"));

@@ -124,11 +124,11 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
     state.reauthCookie = undefined;
     vi.unstubAllEnvs();
     stubTestOrigin();
-    // Restore default enabled state & budgets across all 3 providers between tests
+    // Restore default enabled state & budgets across all 4 providers between tests
     if (state.db) {
-      for (const provider of ["elevenlabs", "vertex", "alibaba"] as const) {
+      for (const provider of ["elevenlabs", "vertex", "alibaba", "nexabot"] as const) {
         await updateProviderConfig(state.db, adminAccount.id, provider, {
-          enabled: true,
+          enabled: provider !== "nexabot",
           maxJobMicroUsd: null,
           dailyBudgetMicroUsd: null,
           monthlyBudgetMicroUsd: null,
@@ -148,6 +148,7 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
     const rawElevenKey = "sk_elevenlabs_test_primary_0011223344";
     const rawAlibabaPrimary = "sk-dashscope-primary-aaaabbbbccccdddd";
     const rawAlibabaBackup = "sk-dashscope-backup-1111222233334444";
+    const rawNexabotKey = "nxb_nexabot_test_secret_998877665544";
 
     const elKey = await addProviderKey(db, adminAccount.id, "elevenlabs", {
       label: "Creator Primary",
@@ -173,6 +174,12 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
       priority: 20,
       makeActive: false,
     });
+    const nexaKey = await addProviderKey(db, adminAccount.id, "nexabot", {
+      label: "NexaBot Muse API",
+      secret: rawNexabotKey,
+      priority: 10,
+      makeActive: true,
+    });
 
     try {
       // 1. Verify zero plaintext leakage in DB columns, public listings, and audit logs
@@ -180,15 +187,18 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
       const serializedRows = JSON.stringify(rawRows);
       expect(serializedRows).not.toContain(rawElevenKey);
       expect(serializedRows).not.toContain(rawAlibabaPrimary);
+      expect(serializedRows).not.toContain(rawNexabotKey);
       expect(serializedRows).not.toContain("INTEGRATION_TEST_ONLY_NEVER_REAL_SECRET");
 
       const elList = await listProviderKeys(db, "elevenlabs");
       const vList = await listProviderKeys(db, "vertex");
       const aList = await listProviderKeys(db, "alibaba");
+      const nList = await listProviderKeys(db, "nexabot");
       expect(elList.some((k) => k.id === elKey.id && k.isActivePointer && k.keyPrefix === "sk_ele...3344")).toBe(true);
       expect(vList.some((k) => k.id === vertexKey.id && k.isActivePointer && k.keyPrefix.startsWith("sa:kisalo***@"))).toBe(true);
       expect(aList.find((k) => k.id === aliPrimary.id)?.isActivePointer).toBe(true);
       expect(aList.find((k) => k.id === aliBackup.id)?.isActivePointer).toBe(false);
+      expect(nList.some((k) => k.id === nexaKey.id && k.isActivePointer && k.keyPrefix === "nxb_ne...5544")).toBe(true);
 
       const recentAudits = await db
         .select()
@@ -252,6 +262,7 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
       await deleteProviderKey(db, adminAccount.id, "vertex", vertexKey.id).catch(() => undefined);
       await deleteProviderKey(db, adminAccount.id, "alibaba", aliPrimary.id).catch(() => undefined);
       await deleteProviderKey(db, adminAccount.id, "alibaba", aliBackup.id).catch(() => undefined);
+      await deleteProviderKey(db, adminAccount.id, "nexabot", nexaKey.id).catch(() => undefined);
     }
   });
 

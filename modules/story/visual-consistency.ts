@@ -1,15 +1,13 @@
 import "server-only";
 import { z } from "zod";
-import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
-  aiProviderSpendLedger,
   characterReferenceSlots,
   characterVersions,
   characters,
   locations,
-  generationQuotes,
   locationVersions,
   scenes,
   shots,
@@ -21,18 +19,29 @@ import { ApiError } from "@/lib/api-error";
 import { cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
 import { hashCachePart } from "@/lib/cache/tags";
 import { materializeAsset } from "@/modules/asset/storage";
-import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
+import {
+  analyzeVideoQualityDeep,
+  sampleVideoQuality,
+  type DeepVideoQualityReport,
+  type VideoQualityIssue,
+} from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
   calculateLlmActualMicroUsd,
   commitProviderSpendById,
+  countMonthlyLlmUsage,
   llmBudgetQuote,
   releaseProviderSpendById,
   reserveProviderSpend,
 } from "@/modules/generation/budget";
-import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { isLlmSupportedProvider } from "@/modules/generation/model-registry";
 import { ModerationError } from "@/modules/generation/moderation";
+import {
+  DEFAULT_QA_VISION_LLM_PRIORITY,
+  resolveAvailableModel,
+  type ResolvedAvailableModel,
+} from "@/modules/generation/provider-availability";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
 import type { LlmImageInput } from "@/modules/generation/providers/types";
@@ -73,6 +82,7 @@ export type VisualConsistencyReport = {
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
   videoQuality?: { status: "sampled" | "mock" | "unavailable"; issues: VideoQualityIssue[] };
+  deepVideoQc?: DeepVideoQualityReport;
   slopAudit?: ThreeTierSlopAudit;
 };
 
@@ -83,6 +93,7 @@ export type VisualConsistencyReport = {
  */
 export function evaluateThreeTierSlopAudit(input: {
   videoIssues?: VideoQualityIssue[];
+  deepVideoQc?: DeepVideoQualityReport;
   continuityIssueMessages?: string[];
   paletteScore: number | null;
   lightingScore: number | null;
@@ -94,6 +105,10 @@ export function evaluateThreeTierSlopAudit(input: {
     if (issue === "frozenEnding") tier1Issues.push("Frozen ending detected: motion stalled before clip end.");
     else if (issue === "endFrameSnap") tier1Issues.push("Abrupt end-frame snap/morph detected at clip boundary.");
   }
+  if (input.deepVideoQc?.catchUpSpikes.length) {
+    const spike = input.deepVideoQc.catchUpSpikes[0]!;
+    tier1Issues.push(`Static-hold catch-up motion spike at ${spike.spikeAtSec}s (${spike.ratio}x jump).`);
+  }
   if (typeof input.overallIdentityScore === "number" && input.overallIdentityScore < 55) {
     tier1Issues.push(`Severe visual/identity drift detected (${input.overallIdentityScore}/100).`);
   }
@@ -103,6 +118,12 @@ export function evaluateThreeTierSlopAudit(input: {
   const tier3Issues: string[] = [];
   if ((input.videoIssues ?? []).includes("lightingShift")) {
     tier3Issues.push("Unmotivated lighting shift inside clip.");
+  }
+  if (input.deepVideoQc?.backgroundFlicker) {
+    tier3Issues.push(`Temporal background flicker detected (score ${input.deepVideoQc.flickerScore}/100); apply Deflicker in Sequencer.`);
+  }
+  if (input.deepVideoQc?.audioScan.clippingDetected) {
+    tier3Issues.push(`Audio clipping detected (${input.deepVideoQc.audioScan.truePeakDbfs?.toFixed(1)} dBFS).`);
   }
   if (typeof input.lightingScore === "number" && input.lightingScore < 65) {
     tier3Issues.push(`Lighting/contrast mismatch against reference (${input.lightingScore}/100).`);
@@ -298,6 +319,7 @@ export async function analyzeShotVisualConsistency(
   const prod = row.shot.production;
   let shotAssetId = prod?.videoId ? row.shot.tailFrameAssetId ?? prod.pictureId : prod?.pictureId;
   let videoQuality: VisualConsistencyReport["videoQuality"];
+  let deepVideoQc: DeepVideoQualityReport | undefined;
   let sampledFrame: Buffer | null = null;
   let sampledAspectRatio: number | null = null;
   if (prod.videoId) {
@@ -313,7 +335,8 @@ export async function analyzeShotVisualConsistency(
           const sampled = await sampleVideoQuality(materialized.path, video.durationMs);
           sampledFrame = sampled.lastFrame;
           sampledAspectRatio = video.width && video.height ? video.width / video.height : null;
-          videoQuality = { status: "sampled", issues: sampled.issues };
+          deepVideoQc = await analyzeVideoQualityDeep(materialized.path, video.durationMs, sampled);
+          videoQuality = { status: "sampled", issues: deepVideoQc.issues };
         } finally { await materialized.cleanup(); }
       } catch { /* keep explicit unavailable status; the still-image review remains available */ }
     }
@@ -414,36 +437,46 @@ export async function analyzeShotVisualConsistency(
   let finalLighting = lightingScore;
   let finalRecs = recommendations;
 
-  // Only allow live paid Vertex AI Vision LLM when:
+  // Only allow live paid Vision LLM (Vertex AI or Alibaba Qwen Vision fallback) when:
   // (1) explicit provider consent is provided,
   // (2) universe is not archived and actor is the owner (protecting owner's AI budget),
   // (3) the universe's effective plan includes advancedContinuity (Creator/Studio),
   // (4) monthlyLlmCalls quota has not been exhausted, and
-  // (5) Vertex AI provider is enabled in dynamic provider settings.
+  // (5) at least one vision-capable LLM provider (Vertex or Alibaba) is enabled.
   const canInvokeLiveVision = shotBuf !== sampledFrame
     && llmMode === "live"
     && !row.archivedAt
     && comparisons.length > 0
     && options?.providerProcessingAccepted === true;
   let allowLiveVision = false;
-  let vertexMaxJobMicroUsd: number | null = null;
+  let visionModel: ResolvedAvailableModel | null = null;
+  let visionProviderMaxJobMicroUsd: number | null = null;
   let ownerPeriodStart: Date | null = null;
   let monthlyLlmLimit = 0;
   if (canInvokeLiveVision) {
-    const [role, effective, vertexCfg] = await Promise.all([
+    const [role, effective, resolvedVision] = await Promise.all([
       getUniverseRole(actorId, row.universeId),
       db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
-      getEffectiveProviderConfig(db, "vertex"),
+      resolveAvailableModel(db, {
+        kind: "llm",
+        preferredCodes: DEFAULT_QA_VISION_LLM_PRIORITY,
+        predicate: (m) => m.capabilities.supportsVision === true,
+        ignoreGenerationOff: true,
+      }),
     ]);
-    vertexMaxJobMicroUsd = vertexCfg.maxJobMicroUsd;
-    ownerPeriodStart = effective.periodStart;
-    monthlyLlmLimit = effective.limits.monthlyLlmCalls;
-    allowLiveVision =
-      vertexCfg.enabled
-      && role === "owner"
-      && Boolean(effective.limits.advancedContinuity);
+    if (resolvedVision && isLlmSupportedProvider(resolvedVision.provider)) {
+      const visionProviderCfg = await getEffectiveProviderConfig(db, resolvedVision.provider);
+      visionModel = resolvedVision;
+      visionProviderMaxJobMicroUsd = visionProviderCfg.maxJobMicroUsd;
+      ownerPeriodStart = effective.periodStart;
+      monthlyLlmLimit = effective.limits.monthlyLlmCalls;
+      allowLiveVision =
+        visionProviderCfg.enabled
+        && role === "owner"
+        && Boolean(effective.limits.advancedContinuity);
+    }
   }
-  if (allowLiveVision) {
+  if (allowLiveVision && visionModel && isLlmSupportedProvider(visionModel.provider)) {
     const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
     const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
     const cached = await readCachedVisionResult(cacheKey);
@@ -459,51 +492,28 @@ export async function analyzeShotVisualConsistency(
       let actualMicroUsd: number | undefined;
       let succeeded = false;
       try {
-        const visionEntry = getModelRegistryEntry("llm-gemini-flash");
         const envOverride = Number(process.env.AI_VISION_COST_MICRO_USD);
         const unitMicroUsd =
           Number.isFinite(envOverride) && envOverride > 0
             ? envOverride
-            : (visionEntry?.estimatedCostMicroUsd ?? 6500);
-        const cost = llmBudgetQuote(unitMicroUsd, 1, "vertex", vertexMaxJobMicroUsd);
+            : (visionModel.estimatedCostMicroUsd || 6500);
+        const cost = llmBudgetQuote(unitMicroUsd, 1, visionModel.provider, visionProviderMaxJobMicroUsd);
         estimatedCost = cost;
         const reserved = await db.transaction(async (tx) => {
           await lockVerifiedOwner(tx, row.ownerUserId);
           const now = new Date();
           const periodStart = resolveCurrentMonthlyWindow(ownerPeriodStart ?? now, now).start;
-          const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
-            tx
-              .select({ quoteLlm: count() })
-              .from(generationQuotes)
-              .where(
-                and(
-                  eq(generationQuotes.ownerUserId, row.ownerUserId),
-                  eq(generationQuotes.kind, "llm"),
-                  gte(generationQuotes.createdAt, periodStart),
-                ),
-              ),
-            tx
-              .select({ directLlm: count() })
-              .from(aiProviderSpendLedger)
-              .where(
-                and(
-                  eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
-                  inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
-                  inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
-                  gte(aiProviderSpendLedger.createdAt, periodStart),
-                ),
-              ),
-          ]);
-          if (Number(quoteLlm) + Number(directLlm) >= monthlyLlmLimit) {
+          const usedLlm = await countMonthlyLlmUsage(tx, row.ownerUserId, periodStart);
+          if (usedLlm >= monthlyLlmLimit) {
             throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
           }
           const spend = await reserveProviderSpend(tx, {
-            provider: "vertex",
+            provider: visionModel.provider,
             jobId: null,
             ownerUserId: row.ownerUserId,
             feature: "visual_consistency",
-            modelCode: "llm-gemini-flash",
-            modelVersion: 1,
+            modelCode: visionModel.code,
+            modelVersion: visionModel.version,
             estimatedMicroUsd: cost,
             now,
           });
@@ -538,12 +548,18 @@ export async function analyzeShotVisualConsistency(
         const completion = await generateLlmCompletion(
           {
             db,
-            modelCode: "llm-gemini-flash",
-            provider: "vertex",
-            endpoint: visionEntry?.endpoint ?? "gemini-3.8-flash",
+            modelCode: visionModel.code,
+            provider: visionModel.provider,
+            endpoint: visionModel.endpoint,
             jsonMode: true,
             maxOutputTokens: 350,
             temperature: 0.1,
+            logContext: {
+              feature: "visual_consistency",
+              ownerUserId: row.ownerUserId,
+              estimatedCostMicroUsd: cost,
+              processSource: "web",
+            },
             messages: [{ role: "user", content: promptText, images }],
           },
           () => "{}",
@@ -563,7 +579,7 @@ export async function analyzeShotVisualConsistency(
         finalRecs = parsed.recommendations;
         mode = "vision_llm";
         succeeded = true;
-        actualMicroUsd = calculateLlmActualMicroUsd("llm-gemini-flash", completion.usage);
+        actualMicroUsd = calculateLlmActualMicroUsd(visionModel.code, completion.usage);
 
         if (spendId) {
           await commitProviderSpendById(db, spendId, {
@@ -597,6 +613,7 @@ export async function analyzeShotVisualConsistency(
 
   const slopAudit = evaluateThreeTierSlopAudit({
     videoIssues: videoQuality?.issues ?? [],
+    deepVideoQc,
     continuityIssueMessages: comparisons.length === 0
       ? ["No linked approved character or location reference on this shot."]
       : [],
@@ -616,6 +633,7 @@ export async function analyzeShotVisualConsistency(
     comparisons,
     recommendations: finalRecs,
     videoQuality,
+    deepVideoQc,
     slopAudit,
     identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };

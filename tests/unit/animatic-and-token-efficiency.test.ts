@@ -104,7 +104,7 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
       userPrompt: "Turnaround sheet",
       context: emptyCtx,
     });
-    expect(master.harnessVersion).toBe("kisalora-harness-v5");
+    expect(master.harnessVersion).toBe("kisalora-harness-v6");
     expect(master.compiledPrompt).toContain("3-Panel Headless-Body Character Reference Sheet");
     // Classic full turnaround option remains available
     const classic = compilePromptWithHarness({

@@ -89,4 +89,58 @@ describe("fetchSafePublicHttps pinned DNS & null-body handling (BUG-066)", () =>
       ),
     ).rejects.toThrow(/allowlist/i);
   });
+
+  it("strips sensitive auth headers on cross-origin redirects while keeping them on same-origin redirects", async () => {
+    const resolveDns = vi.fn(async () => [{ address: "93.184.216.34" }]);
+    httpsState.responses.push(
+      {
+        statusCode: 302,
+        headers: { location: "/api/v1/premium/job1/signed" },
+        body: "",
+      },
+      {
+        statusCode: 302,
+        headers: { location: "https://storage.supabase.co/nexabot/out.mp4" },
+        body: "",
+      },
+      {
+        statusCode: 200,
+        headers: { "content-type": "video/mp4" },
+        body: "VIDEO_BYTES",
+      },
+    );
+
+    const res = await fetchSafePublicHttps(
+      "https://nexabot.id/api/v1/premium/job1/download",
+      ["nexabot.id", "supabase.co"],
+      {
+        resolveDns,
+        maxRedirects: 2,
+        headers: {
+          "x-api-key": "nxb_secret_token_123456",
+          Authorization: "Bearer secret-bearer",
+          Cookie: "session=abc",
+          Accept: "video/mp4",
+        },
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("VIDEO_BYTES");
+    expect(httpsState.calls).toHaveLength(3);
+
+    const hop0Headers = httpsState.calls[0]!.options.headers as Record<string, string>;
+    const hop1Headers = httpsState.calls[1]!.options.headers as Record<string, string>;
+    const hop2Headers = httpsState.calls[2]!.options.headers as Record<string, string>;
+
+    // Same-origin redirect keeps auth headers
+    expect(hop0Headers["x-api-key"]).toBe("nxb_secret_token_123456");
+    expect(hop1Headers["x-api-key"]).toBe("nxb_secret_token_123456");
+
+    // Cross-origin redirect to supabase.co MUST strip all sensitive auth headers while preserving Accept
+    expect(hop2Headers["x-api-key"]).toBeUndefined();
+    expect(hop2Headers.Authorization).toBeUndefined();
+    expect(hop2Headers.Cookie).toBeUndefined();
+    expect(hop2Headers.Accept).toBe("video/mp4");
+  });
 });

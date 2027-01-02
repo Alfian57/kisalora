@@ -7,7 +7,9 @@ import type { ContinuityWarning } from "@/modules/story/production";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
 import { useLocale } from "next-intl";
 import type messages from "@/messages/en.json";
+import type { KeyframeQaReport } from "@/modules/story/keyframe-qa-core";
 import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
+import { CropAndFacePatchDialog } from "../../assets/crop-and-face-patch-dialog";
 import styles from "@/app/workspace.module.css";
 import toolCss from "./storyboard-tools.module.css";
 
@@ -28,29 +30,63 @@ type LipSyncQuote = {
 export function ShotAiTools({
   universeId,
   shotId,
+  pictureId,
+  videoId,
+  faceReferences = [],
   dialogueLines,
   videoClips,
   audioClips,
   canGenerate,
+  dialogueTtsAllowed = true,
   lipSyncAllowed,
   providerMode,
   copy,
 }: {
   universeId: string;
   shotId: string;
+  pictureId?: string | null;
+  videoId?: string | null;
+  faceReferences?: Array<{ id: string; title: string }>;
   dialogueLines: Array<{ id: string; speaker: string; text: string; audioId: string | null }>;
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
+  dialogueTtsAllowed?: boolean;
   lipSyncAllowed: boolean;
   providerMode: "mock" | "live";
   copy: ShotToolsCopy;
 }) {
   const locale = useLocale();
+  const isId = locale === "id";
   const [vcBusy, setVcBusy] = useState(false);
   const [visionConsent, setVisionConsent] = useState(false);
   const [vcReport, setVcReport] = useState<VisualConsistencyReport | null>(null);
   const [vcError, setVcError] = useState<string | null>(null);
+
+  // 10-Point Pre-Flight Keyframe QA Gate + Face-Detailer Patch trigger
+  const [qaBusy, setQaBusy] = useState(false);
+  const [qaReport, setQaReport] = useState<KeyframeQaReport | null>(null);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [facePatchOpen, setFacePatchOpen] = useState(false);
+
+  // Phase 4: Semantic Audio-Visual Audit & Spoken Dialogue Auto-Reconcile
+  const [audioAuditBusy, setAudioAuditBusy] = useState(false);
+  const [audioAuditResult, setAudioAuditResult] = useState<{
+    verdict: string;
+    mode: string;
+    hasUnwantedMusic: boolean;
+    clippingDetected: boolean;
+    speechAnomalies: string[];
+    summary: string;
+    recommendations: string[];
+  } | null>(null);
+  const [reconcileBusy, setReconcileBusy] = useState(false);
+  const [reconcileResult, setReconcileResult] = useState<{
+    transcript: string;
+    changedLines: number;
+    applied: boolean;
+    diffs: Array<{ speaker: string; scripted: string; spoken: string; matched: boolean }>;
+  } | null>(null);
 
   const [videoRefId, setVideoRefId] = useState(videoClips[0]?.value ?? "");
   const [audioRefId, setAudioRefId] = useState(audioClips[0]?.value ?? "");
@@ -116,6 +152,7 @@ export function ShotAiTools({
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
+        : failure?.error?.code === "PROVIDER_DISABLED" || failure?.error?.code === "MODEL_DISABLED" ? copy.lipSync.providerDisabled
         : failure?.error?.code === "CONTINUITY_WARNING" ? copy.voiceProfiles.dialogueReviewQuote
           : failure?.error?.code === "CONTENT_POLICY_VIOLATION" ? copy.lipSync.contentPolicyViolation
             : failure?.error?.code === "MODERATION_UNAVAILABLE" ? copy.lipSync.moderationUnavailable
@@ -159,6 +196,8 @@ export function ShotAiTools({
         const code = failure?.error?.code;
         setLipNotice(code === "DIALOGUE_OUT_OF_RANGE"
           ? copy.lipSync.audioTooLong
+          : code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? copy.lipSync.providerDisabled
           : code === "CONTENT_POLICY_VIOLATION"
             ? copy.lipSync.contentPolicyViolation
             : code === "MODERATION_UNAVAILABLE"
@@ -197,11 +236,13 @@ export function ShotAiTools({
       } else {
         const failure = await submitRes.json().catch(() => null) as { error?: { code?: string } } | null;
         const code = failure?.error?.code;
-        setLipNotice(code === "CONTENT_POLICY_VIOLATION"
-          ? copy.lipSync.contentPolicyViolation
-          : code === "MODERATION_UNAVAILABLE"
-            ? copy.lipSync.moderationUnavailable
-            : copy.lipSync.errorGeneric);
+        setLipNotice(code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+          ? copy.lipSync.providerDisabled
+          : code === "CONTENT_POLICY_VIOLATION"
+            ? copy.lipSync.contentPolicyViolation
+            : code === "MODERATION_UNAVAILABLE"
+              ? copy.lipSync.moderationUnavailable
+              : copy.lipSync.errorGeneric);
       }
     } catch {
       setLipNotice(copy.lipSync.errorGeneric);
@@ -210,17 +251,187 @@ export function ShotAiTools({
     }
   }
 
+  async function runKeyframeQa(useVision: boolean) {
+    if (qaBusy) return;
+    setQaBusy(true);
+    setQaError(null);
+    try {
+      const response = await fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/keyframe-qa`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          useVision,
+          ...(visionConsent ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!response.ok) {
+        setQaError(isId ? "Pastikan shot memiliki keyframe sebelum menjalankan 10-Point QA." : "Attach a shot keyframe first to run 10-Point Keyframe QA.");
+        return;
+      }
+      const body = (await response.json()) as { data?: KeyframeQaReport };
+      if (body.data) setQaReport(body.data);
+    } catch {
+      setQaError(isId ? "Gagal menjalankan 10-Point Keyframe QA." : "Failed to run 10-Point Keyframe QA.");
+    } finally {
+      setQaBusy(false);
+    }
+  }
+
+  async function runAudioVisualAudit() {
+    if (audioAuditBusy) return;
+    setAudioAuditBusy(true);
+    try {
+      const response = await fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/audio-audit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...(visionConsent ? { useMultimodal: true, providerProcessingAccepted: true } : { useMultimodal: false }),
+        }),
+      });
+      if (!response.ok) return;
+      const body = (await response.json()) as { data?: typeof audioAuditResult };
+      if (body.data) setAudioAuditResult(body.data);
+    } finally {
+      setAudioAuditBusy(false);
+    }
+  }
+
+  async function runDialogueReconcile(applyToScript: boolean) {
+    if (reconcileBusy) return;
+    setReconcileBusy(true);
+    try {
+      const response = await fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/reconcile-dialogue`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          applyToScript,
+          ...(visionConsent ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!response.ok) return;
+      const body = (await response.json()) as { data?: typeof reconcileResult };
+      if (body.data) setReconcileResult(body.data);
+    } finally {
+      setReconcileBusy(false);
+    }
+  }
+
   return (
     <section className={`${styles.panel} ${toolCss.panelStack}`}>
       <div className={toolCss.row}>
         <label className={toolCss.checkLabel}>
-          <input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
-          <span>{locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}</span>
+          <input type="checkbox" checked={visionConsent} disabled={vcBusy || qaBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
+          <span>{isId ? "Izinkan analisis visual/audio AI eksternal" : "Allow external AI visual/audio analysis"}</span>
         </label>
         <button type="button" className={styles.secondary} disabled={vcBusy} onClick={() => void runVisualCheck()}>
           {vcBusy ? copy.visualConsistency.running : copy.visualConsistency.buttonLabel}
         </button>
+        {pictureId && (
+          <>
+            <button type="button" className={styles.secondary} disabled={qaBusy} onClick={() => void runKeyframeQa(false)}>
+              {qaBusy ? (isId ? "Memeriksa..." : "Auditing...") : (isId ? "10-Point Keyframe QA (0 cr)" : "10-Point Keyframe QA (0 cr)")}
+            </button>
+            <button type="button" className={styles.secondary} disabled={qaBusy} onClick={() => void runKeyframeQa(true)}>
+              {isId ? "10-Point Vision QA (1024px)" : "10-Point Vision QA (1024px)"}
+            </button>
+          </>
+        )}
+        {videoId && (
+          <>
+            <button type="button" className={styles.secondary} disabled={audioAuditBusy} onClick={() => void runAudioVisualAudit()}>
+              {audioAuditBusy ? (isId ? "Mengaudit Audio..." : "Auditing Audio...") : (isId ? "Audit Audio-Video" : "Audio-Video Audit")}
+            </button>
+            <button type="button" className={styles.secondary} disabled={reconcileBusy} onClick={() => void runDialogueReconcile(false)}>
+              {reconcileBusy ? (isId ? "Mencocokkan..." : "Reconciling...") : (isId ? "Cek Diff Dialog Lisan" : "Reconcile Spoken Dialogue")}
+            </button>
+          </>
+        )}
       </div>
+
+      {qaError ? <p role="alert" className={toolCss.errorText}>{qaError}</p> : null}
+      {qaReport && (
+        <div className={toolCss.reportBlock}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong>
+              {`${isId ? "10-Point Pre-Flight Keyframe QA" : "10-Point Pre-Flight Keyframe QA"}: ${qaReport.score}/100 (${qaReport.passedCount}/${qaReport.totalChecks} · ${qaReport.mode})`}
+            </strong>
+            {pictureId && canGenerate && (
+              <button type="button" className={styles.secondary} onClick={() => setFacePatchOpen(true)}>
+                {isId ? "Perbaiki Wajah (Zero-Drift Patch)" : "Fix Face with Zero-Drift Patch"}
+              </button>
+            )}
+          </div>
+          {qaReport.postEditNotice && <p className={toolCss.warnText}>{qaReport.postEditNotice}</p>}
+          <ul className={toolCss.reportList}>
+            {qaReport.checks.map((item) => (
+              <li key={item.code}>
+                <span className={item.status === "pass" ? toolCss.okText : item.status === "fail" ? toolCss.dangerText : toolCss.warnText}>
+                  {item.status === "pass" ? "✓" : item.status === "fail" ? "✕" : item.status === "warn" ? "⚠" : "◎"}
+                </span>{" "}
+                <strong>{item.label}:</strong> {item.detail}
+                {item.suggestedFix ? ` — ${item.suggestedFix}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {audioAuditResult && (
+        <div className={toolCss.reportBlock}>
+          <strong>{`${isId ? "Audit Audio-Visual" : "Audio-Visual Audit"} (${audioAuditResult.mode} · ${audioAuditResult.verdict})`}</strong>
+          <p>{audioAuditResult.summary}</p>
+          {audioAuditResult.hasUnwantedMusic && (
+            <p className={toolCss.dangerText}>
+              {isId ? "Terdeteksi musik latar AI tidak diinginkan — jalankan Audio Isolation atau regenerasi dengan mode Diegetic Only." : "Unwanted AI background music detected — run Audio Isolation or regenerate with Clean Diegetic Audio mode."}
+            </p>
+          )}
+          {audioAuditResult.recommendations.length > 0 && (
+            <ul className={toolCss.reportList}>
+              {audioAuditResult.recommendations.map((rec, idx) => <li key={idx}>{rec}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {reconcileResult && (
+        <div className={toolCss.reportBlock}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <strong>
+              {isId
+                ? `Rekonsiliasi Dialog Lisan (${reconcileResult.changedLines} baris berbeda)`
+                : `Spoken Dialogue Reconcile (${reconcileResult.changedLines} line(s) differ)`}
+            </strong>
+            {!reconcileResult.applied && reconcileResult.changedLines > 0 && (
+              <button type="button" className={styles.primary} disabled={reconcileBusy} onClick={() => void runDialogueReconcile(true)}>
+                {isId ? "Terapkan ke Naskah & Subtitel C1" : "Apply to Dialogue & C1 Captions"}
+              </button>
+            )}
+          </div>
+          <p>{reconcileResult.transcript}</p>
+          {reconcileResult.diffs.map((d, i) => (
+            <div key={i} style={{ fontSize: 12 }}>
+              <strong>{d.speaker}:</strong>{" "}
+              {d.matched
+                ? (isId ? "Cocok" : "Matched")
+                : `${d.scripted} → ${d.spoken}`}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {facePatchOpen && pictureId && (
+        <CropAndFacePatchDialog
+          open={facePatchOpen}
+          mode="facePatch"
+          assetId={pictureId}
+          assetName={isId ? "Keyframe Shot" : "Shot Keyframe"}
+          shotId={shotId}
+          faceReferences={faceReferences}
+          initialFaceBox2d={qaReport?.faceBox2d ?? null}
+          provider={providerMode}
+          onClose={() => setFacePatchOpen(false)}
+        />
+      )}
 
       {vcError ? <p role="alert" className={toolCss.errorText}>{vcError}</p> : null}
       {vcReport ? (
@@ -262,7 +473,7 @@ export function ShotAiTools({
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0)) && (
+      {canGenerate && providerMode === "live" && ((dialogueTtsAllowed && dialogueLines.length > 0) || (lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0)) && (
         <label className={toolCss.checkLabel}>
           <input
             type="checkbox"
@@ -273,7 +484,7 @@ export function ShotAiTools({
         </label>
       )}
 
-      {canGenerate && dialogueLines.length > 0 && (
+      {canGenerate && dialogueTtsAllowed && dialogueLines.length > 0 && (
         <div className={toolCss.gridTight}>
           {dialogueLines.map((line) => (
             <div key={line.id} className={toolCss.dialogueRow}>

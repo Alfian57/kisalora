@@ -90,11 +90,21 @@ test.describe("UI data states: empty, error recovery, and large datasets", () =>
         }),
       );
       await page.goto("/en");
-      await page.locator("[data-support-chat-launcher]").click();
+      const heroLoadingDialog = page.getByRole("dialog", { name: en.hero.loadingVideo });
       const chatPanel = page.locator("#kisalora-support-chat");
-      await expect(chatPanel).toBeVisible();
-      await chatPanel.locator("input[type='text']").fill("Testing error handling");
-      await chatPanel.locator("button[type='submit']").click();
+      await expect(async () => {
+        await expect(heroLoadingDialog).toBeHidden({ timeout: 5_000 });
+        if (!(await chatPanel.isVisible())) {
+          await page.locator("[data-support-chat-launcher]").click({ timeout: 3_000 });
+        }
+        await expect(chatPanel).toBeVisible({ timeout: 2_000 });
+        const chatInput = chatPanel.locator("input[type='text']");
+        const submitBtn = chatPanel.locator("button[type='submit']");
+        await chatInput.fill("Testing error handling", { timeout: 2_000 });
+        await expect(chatInput).toHaveValue("Testing error handling", { timeout: 1_000 });
+        await expect(submitBtn).toBeEnabled({ timeout: 1_000 });
+        await submitBtn.click({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
       await expect(chatPanel.getByRole("alert").or(chatPanel.getByText(/error|failed|try again/i)).first()).toBeVisible();
       await page.unroute("**/api/v1/support/chat");
     } finally {

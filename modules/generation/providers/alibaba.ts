@@ -24,6 +24,7 @@ import type {
   MediaGenerationInput,
   MediaProviderAdapter,
 } from "./types";
+import { attachExecutionTelemetry } from "./usage-logger";
 
 const openAiCompatibleSchema = z.object({
   choices: z
@@ -132,7 +133,7 @@ export async function completeAlibabaLlm(
     return { role: msg.role, content: contentParts };
   });
 
-  const { result } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+  const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
     const response = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
       method: "POST",
       signal: AbortSignal.timeout(90_000),
@@ -167,6 +168,7 @@ export async function completeAlibabaLlm(
     }
     return {
       text,
+      httpStatus: response.status,
       usage: {
         inputTokens: parsed.usage?.prompt_tokens,
         outputTokens: parsed.usage?.completion_tokens,
@@ -174,12 +176,24 @@ export async function completeAlibabaLlm(
     };
   });
 
-  return {
-    text: result.text,
+  const response: LlmResponse = {
+    text: exec.result.text,
     provider: "alibaba",
     model: modelId,
-    usage: result.usage,
+    usage: exec.result.usage,
   };
+  attachExecutionTelemetry(response, {
+    keyId: exec.keyId,
+    keyLabel: exec.keyLabel,
+    keyPrefix: exec.keyPrefix,
+    failoverAttempts: exec.failoverAttempts,
+    failoverErrors: exec.failoverErrors,
+    authSource: "db_pool",
+    region: config.endpointConfig.region ?? config.region,
+    httpStatus: exec.result.httpStatus,
+    providerModelId: modelId,
+  });
+  return response;
 }
 
 function extractAlibabaImageUrl(data: Record<string, unknown>): string | null {
@@ -234,7 +248,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       const isSheet = Boolean(input.parameters.sheetLayout || input.parameters.locationMultiAngle);
       const maxRefs = capabilities.maxReferences ?? 0;
 
-      const { result, keyId } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
         const content: Array<{ text: string } | { image: string }> = [];
         for (const ref of input.references.slice(0, maxRefs)) {
           const rawBuf = await readSafeFileBuffer(ref.path, 15_000_000, "alibaba");
@@ -305,25 +319,43 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
         });
       });
 
-      if (result.mode === "url") {
-        return { kind: "url", url: result.url, endpoint, keyId };
+      const telemetry = {
+        keyId: exec.keyId,
+        keyLabel: exec.keyLabel,
+        keyPrefix: exec.keyPrefix,
+        failoverAttempts: exec.failoverAttempts,
+        failoverErrors: exec.failoverErrors,
+        authSource: "db_pool" as const,
+        region: config.endpointConfig.region ?? config.region,
+        httpStatus: 200,
+        providerModelId: modelId,
+      };
+      if (exec.result.mode === "url") {
+        return { kind: "url", url: exec.result.url, endpoint, keyId: exec.keyId, telemetry };
       }
       return {
         kind: "async_submitted",
         operation: "alibaba_image",
-        requestId: result.taskId,
+        requestId: exec.result.taskId,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: { ...telemetry, providerRequestId: exec.result.taskId },
       };
     }
 
-    // 2. Async Video Generation (wan2.7-i2v / wan2.7-t2v / happywan)
+    // 2. Async Video Generation (wan2.7-i2v / wan2.7-r2v / wan2.7-t2v / happywan)
     if (operation === "alibaba_video") {
       const hasStartImage = input.references.length > 0;
-      const modelId =
-        !hasStartImage && capabilities.secondaryProviderModelId
-          ? capabilities.secondaryProviderModelId
-          : (capabilities.providerModelId ?? "happywan");
+      const baseModelId = capabilities.providerModelId ?? "happywan";
+      const isReferenceMode =
+        input.parameters.videoInputMode === "reference_ingredients"
+        || (input.parameters.videoInputMode === "multi_angle_sequence" && input.references.length > 1 && !input.endReference);
+      const isWanStandard = baseModelId === "wan2.7-i2v";
+      const modelId = !hasStartImage && capabilities.secondaryProviderModelId
+        ? capabilities.secondaryProviderModelId
+        : isWanStandard && isReferenceMode
+          ? "wan2.7-r2v"
+          : baseModelId;
       const duration = resolveEffectiveDurationSeconds(
         capabilities,
         input.parameters.durationSeconds,
@@ -332,28 +364,41 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
         input.parameters.resolution ?? capabilities.resolution,
       );
 
-      const { result: taskId, keyId } = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
+      const exec = await executeWithProviderKey(db, "alibaba", async ({ secret: apiKey }) => {
         const media: Array<{ type: string; url: string }> = [];
+        const positionalNotes: string[] = [];
 
         if (input.references.length > 0) {
-          const firstRaw = await readSafeFileBuffer(input.references[0]!.path, 15_000_000, "alibaba");
-          const firstOpt = await optimizeReferenceImageForProvider(firstRaw, input.references[0]!.mime, { format: "jpeg" });
-          media.push({
-            type: "first_frame",
-            url: `data:${firstOpt.mime};base64,${firstOpt.buffer.toString("base64")}`,
-          });
-
-          for (const extraRef of input.references.slice(1, capabilities.maxReferences ?? 12)) {
-            const raw = await readSafeFileBuffer(extraRef.path, 15_000_000, "alibaba");
-            const opt = await optimizeReferenceImageForProvider(raw, extraRef.mime, { format: "jpeg" });
+          if (modelId === "wan2.7-r2v") {
+            for (const [idx, ref] of input.references.slice(0, capabilities.maxReferences ?? 5).entries()) {
+              const raw = await readSafeFileBuffer(ref.path, 15_000_000, "alibaba");
+              const opt = await optimizeReferenceImageForProvider(raw, ref.mime, { format: "jpeg" });
+              media.push({
+                type: "reference_image",
+                url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              });
+              positionalNotes.push(`Image ${idx + 1} (${ref.role ?? "reference"}${ref.label ? `: ${ref.label}` : ""})`);
+            }
+          } else {
+            const firstRaw = await readSafeFileBuffer(input.references[0]!.path, 15_000_000, "alibaba");
+            const firstOpt = await optimizeReferenceImageForProvider(firstRaw, input.references[0]!.mime, { format: "jpeg" });
             media.push({
-              type: "reference_image",
-              url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              type: "first_frame",
+              url: `data:${firstOpt.mime};base64,${firstOpt.buffer.toString("base64")}`,
             });
+
+            for (const extraRef of input.references.slice(1, capabilities.maxReferences ?? 12)) {
+              const raw = await readSafeFileBuffer(extraRef.path, 15_000_000, "alibaba");
+              const opt = await optimizeReferenceImageForProvider(raw, extraRef.mime, { format: "jpeg" });
+              media.push({
+                type: "reference_image",
+                url: `data:${opt.mime};base64,${opt.buffer.toString("base64")}`,
+              });
+            }
           }
         }
 
-        if (input.endReference) {
+        if (input.endReference && modelId !== "wan2.7-r2v") {
           const endRaw = await readSafeFileBuffer(input.endReference.path, 15_000_000, "alibaba");
           const endOpt = await optimizeReferenceImageForProvider(endRaw, input.endReference.mime, { format: "jpeg" });
           media.push({
@@ -370,12 +415,15 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
           });
         }
 
-        for (const extraVid of (input.extraVideoReferences ?? []).slice(0, 4)) {
+        for (const [vIdx, extraVid] of (input.extraVideoReferences ?? []).slice(0, 4).entries()) {
           const vidBuf = await readSafeFileBuffer(extraVid.path, 50_000_000, "alibaba");
           media.push({
             type: "reference_video",
             url: `data:${extraVid.mime};base64,${vidBuf.toString("base64")}`,
           });
+          if (modelId === "wan2.7-r2v") {
+            positionalNotes.push(`Video ${vIdx + 1} (motion reference)`);
+          }
         }
 
         for (const extraAud of (input.extraAudioReferences ?? []).slice(0, 4)) {
@@ -385,6 +433,12 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
             url: `data:${extraAud.mime};base64,${audBuf.toString("base64")}`,
           });
         }
+
+        const rawPrompt = input.parameters.prompt ?? "";
+        const finalPrompt =
+          modelId === "wan2.7-r2v" && positionalNotes.length > 0 && !/\bImage 1\b/.test(rawPrompt)
+            ? `References: ${positionalNotes.join("; ")}. ${rawPrompt}`
+            : rawPrompt;
 
         const response = await fetch(
           `${baseUrl}/api/v1/services/aigc/video-generation/video-synthesis`,
@@ -399,7 +453,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
             body: JSON.stringify({
               model: modelId,
               input: {
-                prompt: input.parameters.prompt ?? "",
+                prompt: finalPrompt,
                 ...(media.length > 0 ? { media } : {}),
               },
               parameters: {
@@ -437,9 +491,21 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       return {
         kind: "async_submitted",
         operation: "alibaba_video",
-        requestId: taskId,
+        requestId: exec.result,
         endpoint,
-        keyId,
+        keyId: exec.keyId,
+        telemetry: {
+          keyId: exec.keyId,
+          keyLabel: exec.keyLabel,
+          keyPrefix: exec.keyPrefix,
+          failoverAttempts: exec.failoverAttempts,
+          failoverErrors: exec.failoverErrors,
+          authSource: "db_pool",
+          region: config.endpointConfig.region ?? config.region,
+          httpStatus: 200,
+          providerRequestId: exec.result,
+          providerModelId: modelId,
+        },
       };
     }
 
@@ -529,7 +595,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
       );
 
       if (poll.done) {
-        return { kind: "url", url: poll.url };
+        return { kind: "url", url: poll.url, pollCount: polls };
       }
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));

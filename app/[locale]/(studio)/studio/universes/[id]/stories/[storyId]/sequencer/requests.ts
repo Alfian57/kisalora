@@ -29,6 +29,24 @@ export async function requestEnvelope<T>(
   return schema.parse(json);
 }
 
+export function buildRenderExportIdempotencyKey(params: {
+  retryJobId?: string;
+  storyId: string;
+  revision: number | undefined;
+  range: { startMs: number; endMs: number };
+  height: number;
+  masterAudioPreset: string;
+  antiBandingExport: boolean;
+  embedAiProvenance: boolean;
+  renderWatermark: boolean;
+}): string {
+  if (params.retryJobId) return `retry:${params.retryJobId}`;
+  const wmTag = params.renderWatermark ? "wm" : "clean";
+  const bandTag = params.antiBandingExport ? "deband" : "rawband";
+  const provTag = params.embedAiProvenance ? "prov" : "noprov";
+  return `v2:${params.storyId}:${params.revision}:${params.range.startMs}:${params.range.endMs}:${params.height}:${params.masterAudioPreset}:${bandTag}:${provTag}:${wmTag}`;
+}
+
 export async function requestData<T>(
   url: string, schema: z.ZodType<T>, method = "GET", body?: unknown, key?: string,
 ): Promise<T> {

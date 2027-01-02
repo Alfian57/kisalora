@@ -1,6 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
@@ -8,12 +7,14 @@ import { z } from "zod";
 import type { Database } from "@/db/connect";
 import { dialogueLines, generationQuotes, storedImages } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { createScratchSubdir } from "@/modules/asset/storage";
 import { mediaPath, type SourceAsset } from "@/modules/render/sources";
 import { buildCaptionClipsFromWords, type CaptionWord } from "@/modules/timeline/auto-caption";
 import { compositionSchema, sourceSpanMs, type Clip, type Composition } from "@/modules/timeline/composition";
 import { textPresets } from "@/modules/timeline/text";
 import { audioFilter } from "@/modules/render/filters";
 import { transcribeElevenLabsScribe } from "./providers/elevenlabs";
+import { recordAiProviderLog } from "./providers/usage-logger";
 
 const execFile = promisify(execFileCallback);
 
@@ -151,13 +152,13 @@ export async function hasAudio(asset: SourceAsset, folder: string) {
   if (asset.assetType === "audio") return true;
   if (asset.assetType !== "video") return false;
   const path = await mediaPath(asset, folder);
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-select_streams", "a",
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
     "-show_entries", "stream=index", "-of", "csv=p=0", path], { timeout: 10000, maxBuffer: 64000 });
   return Boolean(stdout.trim());
 }
 
 async function extractMixedAudioToMp3(selection: TargetAudioSelection, assetsById: Map<string, SourceAsset>) {
-  const folder = await mkdtemp(join(tmpdir(), "kisalora-autocap-"));
+  const folder = await createScratchSubdir("kisalora-autocap-");
   const mp3Path = join(folder, "mix.mp3");
   try {
     const chunks: string[] = [];
@@ -196,7 +197,7 @@ async function extractMixedAudioToMp3(selection: TargetAudioSelection, assetsByI
     }
     if (!chunks.length) throw new ApiError(422, "NO_AUDIO_TRACK", "errors.validation");
     await execFile("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-      ...chunks.flatMap((path) => ["-i", path]), "-filter_complex", `amix=inputs=${chunks.length}:duration=first:normalize=0`,
+      ...chunks.flatMap((path) => ["-protocol_whitelist", "file,pipe", "-i", path]), "-filter_complex", `amix=inputs=${chunks.length}:duration=first:normalize=0`,
       "-ac", "1", "-ar", "16000", "-b:a", "48k", mp3Path], { timeout: 60000, maxBuffer: 512000 });
     return { folder, mp3Path };
   } catch (error) {
@@ -211,7 +212,11 @@ export const captionTaskSchema = z.object({
 });
 
 export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, providerRequest?: {
-  requestId: string | null; endpoint: string | null; onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
+  requestId: string | null;
+  endpoint: string | null;
+  jobId?: string | null;
+  estimatedCostMicroUsd?: number | null;
+  onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
 }) {
   const task = captionTaskSchema.parse(quote.taskInput);
   const { input, composition } = task;
@@ -227,13 +232,48 @@ export async function executeCaptionTask(db: Database, quote: typeof generationQ
     const mixed = await extractMixedAudioToMp3(selection, new Map(assets.map((asset) => [asset.id, asset])));
     try {
       await providerRequest?.onSubmitted?.(`scribe:${quote.id}`, task.endpoint);
-      const result = await transcribeElevenLabsScribe(db, { audioPath: mixed.mp3Path, mime: "audio/mpeg", language: input.language });
+      const result = await transcribeElevenLabsScribe(db, {
+        audioPath: mixed.mp3Path,
+        mime: "audio/mpeg",
+        language: input.language,
+        logContext: {
+          feature: "auto_caption",
+          ownerUserId: quote.ownerUserId,
+          jobId: providerRequest?.jobId ?? null,
+          estimatedCostMicroUsd: providerRequest?.estimatedCostMicroUsd ?? null,
+          processSource: "worker",
+        },
+      });
       words = result.words.length ? result.words : tokenizeToWords(result.text, 0, selection.durationMs);
     } finally { await rm(mixed.folder, { recursive: true, force: true }); }
   } else {
+    const mockStartedAt = new Date();
     const dialogue = await db.select({ text: dialogueLines.text, startMs: dialogueLines.startMs, endMs: dialogueLines.endMs })
       .from(dialogueLines).where(eq(dialogueLines.storyId, quote.parameters.storyId!));
     words = buildMockTranscriptionWords(selection, input.language, dialogue);
+    await recordAiProviderLog(db, {
+      provider: "elevenlabs",
+      providerMode: "mock",
+      category: "audio_tool",
+      operation: "scribe_stt",
+      feature: "auto_caption",
+      modelCode: "audio-scribe",
+      providerModelId: "scribe_v3",
+      endpoint: task.endpoint,
+      status: "SUCCESS",
+      httpStatus: 200,
+      startedAt: mockStartedAt,
+      jobId: providerRequest?.jobId ?? null,
+      ownerUserId: quote.ownerUserId,
+      estimatedCostMicroUsd: 0,
+      actualCostMicroUsd: 0,
+      metadata: {
+        authSource: "mock",
+        outputKind: "transcript",
+        wordCount: words.length,
+        processSource: "worker",
+      },
+    });
   }
   const captions = buildCaptionClipsFromWords(words, { offsetMs: selection.rangeStartMs,
     maxWordsPerCue: input.maxWordsPerCue, stylePreset: input.stylePreset, maxEndMs: selection.rangeEndMs });

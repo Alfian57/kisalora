@@ -1,11 +1,12 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { hasLocale } from "next-intl";
 import { authFlows } from "@/app/[locale]/(auth)/[flow]/flows";
 import { getDatabase } from "@/db/client";
-import { creatorProfiles } from "@/db/schema";
+import { creatorProfiles, portfolioEntries, universes, user } from "@/db/schema";
 import { getErrorCopy } from "@/lib/error-copy";
 import { homePath, routing } from "@/i18n/routing";
+import { notActivelyBanned } from "@/modules/account/ban-predicate";
 import {
   encodeReferralCookie,
   REFERRAL_COOKIE_MAX_AGE_SECONDS,
@@ -91,18 +92,48 @@ export async function proxy(request: NextRequest) {
     && process.env.DATABASE_URL
   ) {
     let slug: string | null = null;
+    let projectSlug: string | null = null;
     try {
       slug = decodeURIComponent(segments[2]).trim().toLowerCase();
+      if (segments.length === 4) {
+        projectSlug = decodeURIComponent(segments[3]).trim().toLowerCase();
+        if (!projectSlug) isHiddenCreatorProfile = true;
+      }
     } catch {
       isHiddenCreatorProfile = true;
     }
-    if (slug) {
+    if (slug && !isHiddenCreatorProfile) {
       try {
-        const [visible] = await getDatabase()
-          .select({ id: creatorProfiles.id })
-          .from(creatorProfiles)
-          .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true)))
-          .limit(1);
+        const db = getDatabase();
+        const [visible] = projectSlug
+          ? await db
+              .select({ id: portfolioEntries.id })
+              .from(portfolioEntries)
+              .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+              .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+              .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
+              .where(and(
+                eq(creatorProfiles.slug, slug),
+                eq(creatorProfiles.isPublic, true),
+                eq(portfolioEntries.slug, projectSlug),
+                eq(portfolioEntries.published, true),
+                isNull(universes.deletedAt),
+                isNull(universes.archivedAt),
+                isNull(user.deletedAt),
+                notActivelyBanned(creatorProfiles.ownerUserId),
+              ))
+              .limit(1)
+          : await db
+              .select({ id: creatorProfiles.id })
+              .from(creatorProfiles)
+              .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
+              .where(and(
+                eq(creatorProfiles.slug, slug),
+                eq(creatorProfiles.isPublic, true),
+                isNull(user.deletedAt),
+                notActivelyBanned(creatorProfiles.ownerUserId),
+              ))
+              .limit(1);
         isHiddenCreatorProfile = !visible;
       } catch {
         isHiddenCreatorProfile = false;
