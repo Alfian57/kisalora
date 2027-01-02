@@ -102,8 +102,9 @@ test.describe("Admin AI Provider Usage Logs UI", () => {
       await expect(page).toHaveURL(/\/en\/admin\/ai-providers\?/);
       await expect(page).toHaveURL(/[?&]tab=logs(&|$)/);
       await expect(page).toHaveURL(/[?&]provider=vertex(&|$)/);
-      await expect(page.getByText("842 ms")).toBeVisible();
-      await expect(page.getByText("llm-gemini-flash")).toBeVisible();
+      await expect(page.getByText("P95: 842 ms")).toBeVisible();
+      await expect(page.getByRole("cell", { name: "842 ms" }).first()).toBeVisible();
+      await expect(page.getByRole("cell", { name: /llm-gemini-flash/ }).first()).toBeVisible();
 
       // 2. Open metadata inspection dialog & verify fields + Esc close
       await page.getByRole("button", { name: /Inspect Google Vertex AI log/i }).first().click();
@@ -119,8 +120,8 @@ test.describe("Admin AI Provider Usage Logs UI", () => {
       await page.getByRole("combobox", { name: /Filter provider/i }).selectOption("");
       await page.getByRole("combobox", { name: /Filter status/i }).selectOption("ERROR");
       await page.getByRole("searchbox", { name: /Search AI provider logs/i }).fill(`${marker}-alibaba`);
-      await expect(page.getByText("ALIBABA_RATE_LIMIT")).toBeVisible();
-      await expect(page.getByText("1.52 s")).toBeVisible();
+      await expect(page.getByRole("cell", { name: /ALIBABA_RATE_LIMIT/ }).first()).toBeVisible();
+      await expect(page.getByRole("cell", { name: "1.52 s" }).first()).toBeVisible();
 
       // 4. Verify Indonesian locale rendering on /id/admin/ai-providers?tab=logs
       await page.goto("/id/admin/ai-providers?tab=logs");
