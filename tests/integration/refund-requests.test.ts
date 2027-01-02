@@ -284,7 +284,9 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
     const { account } = await fixture(db);
     const admin = await fixture(db);
 
-    // Case 1: Immediate Dodo succeeded + ARN
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    try {
+      // Case 1: Immediate Dodo succeeded + ARN
     const intent1 = await seedPaidDodoTestIntent(account.id, `pay_ok_${randomUUID().slice(0, 8)}`);
     const req1 = await createUserRefundRequest(db, account.id, {
       checkoutIntentId: intent1.id,
@@ -405,6 +407,9 @@ describe("guided refund requests, Dodo API sync, and insights", () => {
     const [req3After] = await db.select().from(refundRequests).where(eq(refundRequests.id, req3.id));
     expect(req3After?.status).toBe("FAILED");
     expect(req3After?.providerFailureMessage).toContain("Issuer bank declined reversal");
+    } finally {
+      vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+    }
   });
 
   it("computes refund insights funnel, reason breakdown, alternatives, and recent feedback", async () => {
