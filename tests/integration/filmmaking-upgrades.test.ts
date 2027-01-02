@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import {
   characterReferenceSlots,
+  creditGrants,
+  creditLedger,
   dialogueLines,
   locationVersions,
   shots,
@@ -234,6 +236,24 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     const { db } = setup;
     const { account, project } = await fixture(db);
     await grantPlan(db, account.id, "creator");
+    const [topupGrant] = await db
+      .insert(creditGrants)
+      .values({
+        ownerUserId: account.id,
+        source: "TOPUP",
+        mode: "mock",
+        sourceEvent: `manual:${account.id}:upgrades`,
+        totalCredits: 500,
+      })
+      .returning();
+    await db.insert(creditLedger).values({
+      ownerUserId: account.id,
+      grantId: topupGrant!.id,
+      eventKey: `grant:${topupGrant!.id}`,
+      type: "GRANT",
+      availableDelta: 500,
+      reservedDelta: 0,
+    });
     const ref1 = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 60, g: 80, b: 70 });
     const ref2 = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 90, g: 80, b: 70 });
     const endRef = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 100, g: 120, b: 80 });
@@ -260,6 +280,24 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     const { db } = setup;
     const { account, project } = await fixture(db);
     await grantPlan(db, account.id, "creator");
+    const [topupGrant] = await db
+      .insert(creditGrants)
+      .values({
+        ownerUserId: account.id,
+        source: "TOPUP",
+        mode: "mock",
+        sourceEvent: `manual:${account.id}:upgrades`,
+        totalCredits: 500,
+      })
+      .returning();
+    await db.insert(creditLedger).values({
+      ownerUserId: account.id,
+      grantId: topupGrant!.id,
+      eventKey: `grant:${topupGrant!.id}`,
+      type: "GRANT",
+      availableDelta: 500,
+      reservedDelta: 0,
+    });
 
     const img1 = await seedRealImageAsset(account.id, project.id, 256, 256, { r: 50, g: 90, b: 60 }, "shot1.png");
     const img2 = await seedRealImageAsset(account.id, project.id, 256, 256, { r: 190, g: 80, b: 50 }, "shot2.png");
@@ -418,6 +456,24 @@ describe("26-Issue Filmmaking Upgrades (PostgreSQL + Storage + Worker Integratio
     const { db } = setup;
     const { account, project } = await fixture(db);
     await grantPlan(db, account.id, "creator");
+    const [topupGrant] = await db
+      .insert(creditGrants)
+      .values({
+        ownerUserId: account.id,
+        source: "TOPUP",
+        mode: "mock",
+        sourceEvent: `manual:${account.id}:upgrades`,
+        totalCredits: 500,
+      })
+      .returning();
+    await db.insert(creditLedger).values({
+      ownerUserId: account.id,
+      grantId: topupGrant!.id,
+      eventKey: `grant:${topupGrant!.id}`,
+      type: "GRANT",
+      availableDelta: 500,
+      reservedDelta: 0,
+    });
 
     const wideImg = await seedRealImageAsset(account.id, project.id, 320, 180, { r: 80, g: 110, b: 140 }, "wide.png");
     const vidId = await seedMockVideoAsset(account.id, project.id);
