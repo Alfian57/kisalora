@@ -703,8 +703,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: plans-catalog
-            mutate: modules/plans/catalog.ts
+          - shard: plans-catalog-schema
+            mutate: modules/plans/catalog.ts:1-79
+          - shard: plans-catalog-tiers-a
+            mutate: modules/plans/catalog.ts:80-143
+          - shard: plans-catalog-tiers-b
+            mutate: modules/plans/catalog.ts:144-195
+          - shard: plans-catalog-logic
+            mutate: modules/plans/catalog.ts:196-9999
           - shard: plans-pricing-billing
             mutate: modules/plans/pricing-display.ts,modules/billing/contracts.ts
           - shard: auth
