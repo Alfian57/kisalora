@@ -642,6 +642,11 @@ export async function createQuote(
       ...registry.capabilities,
       ...(catalogModel.capabilities ?? {}),
     };
+    if (mergedCapabilities.operation === "dubbing") {
+      mergedCapabilities.requiresAudioInput = false;
+      mergedCapabilities.supportsAudioInput = true;
+      mergedCapabilities.supportsVideoReference = true;
+    }
 
     // Decouple Dialogue TTS audio from visual shotContinuity checks
     const context = input.shotId && input.kind !== "audio"
