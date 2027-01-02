@@ -940,6 +940,7 @@ export async function createQuote(
       .where(eq(universes.id, input.universeId))
       .limit(1);
     const preflightCreativeCfg = normalizeCreativeConfig(preflightUniverseMeta?.creativeConfig);
+    const quoteProviderAvailability = await getProviderAvailabilityMap(tx);
 
     const preflightWarnings = [...dialogueWarnings, ...editDepthWarnings, ...await videoPreflight(tx, {
       ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
@@ -952,6 +953,7 @@ export async function createQuote(
       direction: userDirection || input.parameters.prompt?.trim() || "",
       context,
       imageEngineLock: preflightCreativeCfg.imageEngineLock,
+      providerAvailability: quoteProviderAvailability,
       locationInfo: context?.location
         ? {
             description: context.location.description,

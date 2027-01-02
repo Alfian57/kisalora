@@ -119,6 +119,7 @@ export function AssetHeaderDialogs({
                 <option value="elevenlabs">ElevenLabs</option>
                 <option value="vertex">Vertex AI</option>
                 <option value="alibaba">{copy.sourceAlibaba}</option>
+                <option value="nexabot">{copy.sourceNexabot}</option>
                 <option value="render">MP4</option>
               </select>
             </label>

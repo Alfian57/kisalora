@@ -43,6 +43,13 @@ export function configuredModelCost(
   return typeof registryCost === "number" && registryCost > 0 ? registryCost : null;
 }
 
+const PROVIDER_ENV_PREFIX: Readonly<Record<ActiveAiProvider, string>> = {
+  elevenlabs: "ELEVENLABS",
+  vertex: "VERTEX",
+  alibaba: "ALIBABA",
+  nexabot: "NEXABOT",
+};
+
 export function resolveProviderMaxJobMicroUsd(
   provider: ActiveAiProvider,
   dbOverrideMicroUsd?: number | null,
@@ -50,7 +57,7 @@ export function resolveProviderMaxJobMicroUsd(
   if (typeof dbOverrideMicroUsd === "number" && Number.isSafeInteger(dbOverrideMicroUsd) && dbOverrideMicroUsd > 0) {
     return dbOverrideMicroUsd;
   }
-  const prefix = provider === "elevenlabs" ? "ELEVENLABS" : provider === "vertex" ? "VERTEX" : "ALIBABA";
+  const prefix = PROVIDER_ENV_PREFIX[provider];
   return parseBudgetInt(process.env[`${prefix}_MAX_JOB_MICRO_USD`])
     ?? parseBudgetInt(process.env.AI_MAX_JOB_MICRO_USD)
     ?? (provider !== "elevenlabs" ? parseBudgetInt(process.env.AI_LLM_MAX_JOB_MICRO_USD) : null);
@@ -309,6 +316,7 @@ export function calculateLlmActualMicroUsd(
   modelCode: string,
   usage?: { inputTokens?: number; outputTokens?: number; cachedTokens?: number },
 ): number | undefined {
+  if (modelCode === "llm-nexabot-chat") return 2_000;
   if (!usage || (usage.inputTokens === undefined && usage.outputTokens === undefined)) return undefined;
   // Rates per 1M tokens in micro-USD (1 USD = 1_000_000 micro-USD):
   // costMicroUsd = (tokens * usdPerMillion)

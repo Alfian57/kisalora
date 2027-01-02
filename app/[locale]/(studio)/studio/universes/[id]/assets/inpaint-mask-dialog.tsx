@@ -38,6 +38,8 @@ type InpaintModelOption = z.infer<typeof inpaintModelSchema>;
 function providerLabel(provider: string, isId: boolean): string {
   if (provider === "vertex") return "Vertex AI";
   if (provider === "alibaba") return "Alibaba Model Studio";
+  if (provider === "nexabot") return "NexaBot";
+  if (provider === "elevenlabs") return "ElevenLabs";
   if (provider === "mock") return isId ? "Simulasi" : "Mock";
   return provider;
 }

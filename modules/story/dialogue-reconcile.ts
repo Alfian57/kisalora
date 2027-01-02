@@ -17,6 +17,7 @@ import { ApiError } from "@/lib/api-error";
 import { getGenerationProviderMode } from "@/lib/config";
 import { createScratchFilePath, materializeAsset } from "@/modules/asset/storage";
 import { transcribeElevenLabsScribe } from "@/modules/generation/providers/elevenlabs";
+import { assertProviderEnabled } from "@/modules/generation/provider-availability";
 import type { CaptionWord } from "@/modules/timeline/auto-caption";
 import { syncCaptionsFromDialogue, type EditorScene } from "@/modules/timeline/assembly";
 import { editUniverseContent, getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
@@ -110,6 +111,7 @@ export async function reconcileShotSpokenDialogue(
   let usedProvider: "elevenlabs" | "mock" = "mock";
 
   if (providerMode === "live" && options?.providerProcessingAccepted === true) {
+    await assertProviderEnabled(db, "elevenlabs");
     const mat = await materializeAsset(row.ownerUserId, row.story.universeId, "video", videoAsset.id);
     const mp3Path = await createScratchFilePath(`reconcile-${shotId}.mp3`);
     try {

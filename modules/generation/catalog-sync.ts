@@ -21,8 +21,8 @@ export function evaluatePriceDrift(
 }
 
 /**
- * Synchronizes `generation_model_catalog` across all 3 active providers
- * (ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio) while
+ * Synchronizes `generation_model_catalog` across all 4 active providers
+ * (ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio, NexaBot) while
  * respecting admin overrides and deactivating retired/removed model codes cleanly.
  */
 export async function syncProviderModelCatalog(db: Database, now = new Date()) {
@@ -31,7 +31,7 @@ export async function syncProviderModelCatalog(db: Database, now = new Date()) {
   let skippedCount = 0;
   let driftAlertCount = 0;
 
-  // Deactivate any legacy/retired models no longer in the verified 3-provider registry.
+  // Deactivate any legacy/retired models no longer in the verified 4-provider registry.
   await db
     .update(generationModelCatalog)
     .set({ active: false, enabled: false })

@@ -4,6 +4,7 @@ import { getDatabase } from "@/db/client";
 import { locations, locationVersions, scenes, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { quoteInput } from "@/modules/generation/contracts";
+import { resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent } from "@/modules/universe/service";
 
@@ -41,9 +42,20 @@ export async function queueContinuousRoomToneBed(
   if (storyRow.ownerUserId !== actorId) {
     throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   }
-  await editUniverseContent(actorId, storyRow.universeId, async (_tx, limits) => {
+  const planLimits = await editUniverseContent(actorId, storyRow.universeId, async (_tx, limits) => {
     if (!limits.sequencer) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    return limits;
   }, false);
+
+  const sfxModel = await resolveAvailableModel(db, {
+    kind: "audio",
+    preferredCodes: ["audio-sfx", "audio-nexabot-sfx"],
+    allowedModelCodes: planLimits.allowedModelCodes,
+    predicate: (m) => m.capabilities.audioCategory === "sfx",
+  });
+  if (!sfxModel) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
 
   const [targetScene] = await db
     .select({
@@ -96,7 +108,7 @@ export async function queueContinuousRoomToneBed(
     quoteInput.parse({
       universeId: storyRow.universeId,
       kind: "audio",
-      modelCode: "audio-sfx",
+      modelCode: sfxModel.code,
       ...(input.providerProcessingAccepted ? { providerProcessingAccepted: true } : {}),
       parameters: {
         feature: "editor",

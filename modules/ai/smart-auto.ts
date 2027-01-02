@@ -57,16 +57,16 @@ export type SmartAutoRecommendation = {
 };
 
 const PREFERRED_MODELS_BY_SURFACE: Record<SmartAutoSurface, readonly string[]> = {
-  image: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft", "image-nano-banana-3", "image-wan-pro"],
-  video: ["video-preview-4s", "video-happywan-draft", "video-omni-flash", "video-wan-standard", "video-veo-fast-8s", "video-veo-pro-8s"],
-  audio_tts: ["voice-en", "voice-id", "voice-flash", "voice-v3"],
-  audio_sfx: ["audio-sfx"],
-  audio_music: ["audio-music"],
-  audio_dialogue: ["audio-dialogue"],
-  scene: ["llm-qwen-flash", "llm-gemini-flash-lite", "llm-qwen-plus", "llm-gemini-flash", "llm-qwen-max", "llm-gemini-pro"],
-  trailer: ["video-omni-flash", "video-happywan-draft", "video-wan-standard", "video-preview-4s", "video-veo-fast-8s", "video-veo-pro-8s"],
-  character: ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-draft", "image-wan-pro"],
-  location: ["image-wan-standard", "image-reference", "image-qwen-text", "image-nano-banana-3", "image-draft", "image-wan-pro"],
+  image: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft", "image-nexabot-muse2", "image-nano-banana-3", "image-wan-pro"],
+  video: ["video-preview-4s", "video-happywan-draft", "video-omni-flash", "video-wan-standard", "video-nexabot-omni", "video-nexabot-muse2", "video-veo-fast-8s", "video-veo-pro-8s"],
+  audio_tts: ["voice-en", "voice-id", "voice-flash", "voice-v3", "voice-nexabot"],
+  audio_sfx: ["audio-sfx", "audio-nexabot-sfx"],
+  audio_music: ["audio-music", "audio-nexabot-music"],
+  audio_dialogue: ["audio-dialogue", "voice-nexabot"],
+  scene: ["llm-qwen-flash", "llm-gemini-flash-lite", "llm-qwen-plus", "llm-gemini-flash", "llm-qwen-max", "llm-gemini-pro", "llm-nexabot-chat"],
+  trailer: ["video-omni-flash", "video-happywan-draft", "video-wan-standard", "video-nexabot-muse2", "video-nexabot-omni", "video-preview-4s", "video-veo-fast-8s", "video-veo-pro-8s"],
+  character: ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-nexabot-muse2", "image-draft", "image-wan-pro"],
+  location: ["image-wan-standard", "image-reference", "image-qwen-text", "image-nexabot-muse2", "image-nano-banana-3", "image-draft", "image-wan-pro"],
 };
 
 function pickAspectRatio(surface: SmartAutoSurface, platform?: string, intent = ""): string {

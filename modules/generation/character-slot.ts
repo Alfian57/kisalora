@@ -100,10 +100,10 @@ export function selectCharacterImageModel(
     return minRefs <= referenceCount;
   });
   const basePriority = preferSheet2k
-    ? ["image-wan-standard", "image-reference", "image-qwen-text", "image-nano-banana-3", "image-draft", "image-wan-pro"]
+    ? ["image-wan-standard", "image-reference", "image-qwen-text", "image-nexabot-muse2", "image-nano-banana-3", "image-draft", "image-wan-pro"]
     : referenceCount > 0
-      ? ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-wan-pro", "image-draft"]
-      : ["image-wan-standard", "image-draft", "image-qwen-text", "image-reference", "image-nano-banana-3", "image-wan-pro"];
+      ? ["image-wan-standard", "image-reference", "image-nexabot-muse2", "image-nano-banana-3", "image-qwen-text", "image-wan-pro", "image-draft"]
+      : ["image-wan-standard", "image-draft", "image-qwen-text", "image-nexabot-muse2", "image-reference", "image-nano-banana-3", "image-wan-pro"];
   const priority = preferredOverride ? [preferredOverride, ...basePriority] : basePriority;
   for (const code of priority) {
     const match = eligible.find((m) => m.code === code);

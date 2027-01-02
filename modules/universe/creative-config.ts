@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { activeAiProviders } from "@/modules/generation/model-registry";
 
 export const themePresetIds = [
   "modernDrama",
@@ -157,7 +158,7 @@ export type PronunciationEntry = z.infer<typeof pronunciationEntrySchema>;
 export const imageEngineLockSchema = z.strictObject({
   enabled: z.boolean().default(false),
   lockedModelCode: z.string().trim().max(40).nullable().default(null),
-  lockedProvider: z.enum(["vertex", "alibaba"]).nullable().default(null),
+  lockedProvider: z.enum(activeAiProviders).nullable().default(null),
   enforceOnScene: z.boolean().default(true),
   colorGrainProfile: z.string().trim().max(240).default(""),
 });

@@ -1,9 +1,10 @@
 import { ApiError } from "@/lib/api-error";
 import { getGenerationProviderMode } from "@/lib/config";
 import { moderateContent } from "../moderation";
-import { getModelRegistryEntry } from "../model-registry";
+import { getModelRegistryEntry, isLlmSupportedProvider } from "../model-registry";
 import { completeAlibabaLlm } from "./alibaba";
 import { getEffectiveProviderConfig } from "./config-store";
+import { completeNexabotLlm } from "./nexabot";
 import type { LlmRequest, LlmResponse } from "./types";
 import { completeVertexLlm } from "./vertex";
 
@@ -50,10 +51,7 @@ export async function generateLlmCompletion(
   const texts = nonSystemMessages.map((message) => message.content);
   const inlineImages = nonSystemMessages.flatMap((message) => message.images ?? []);
 
-  if (
-    request.db
-    && (resolvedProvider === "vertex" || resolvedProvider === "alibaba")
-  ) {
+  if (request.db && isLlmSupportedProvider(resolvedProvider)) {
     const providerCfg = await getEffectiveProviderConfig(request.db, resolvedProvider);
     if (!providerCfg.enabled) {
       throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
@@ -74,7 +72,11 @@ export async function generateLlmCompletion(
   const params = { ...request, endpoint: request.endpoint || entry?.endpoint };
   const result = resolvedProvider === "vertex"
     ? await completeVertexLlm(db, params)
-    : resolvedProvider === "alibaba" ? await completeAlibabaLlm(db, params) : null;
+    : resolvedProvider === "alibaba"
+      ? await completeAlibabaLlm(db, params)
+      : resolvedProvider === "nexabot"
+        ? await completeNexabotLlm(db, params)
+        : null;
   if (!result) throw new Error(`Unsupported LLM provider '${resolvedProvider}' for model '${request.modelCode}'.`);
   await moderateContent({ live: true, stage: "output", texts: [result.text] });
   return result;

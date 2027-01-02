@@ -155,7 +155,7 @@ export type LlmRequest = {
 
 export type LlmResponse = {
   text: string;
-  provider: "mock" | "vertex" | "alibaba";
+  provider: "mock" | "vertex" | "alibaba" | "nexabot";
   model: string;
   usage?: {
     inputTokens?: number;

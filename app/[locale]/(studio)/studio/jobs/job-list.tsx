@@ -135,7 +135,9 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
             ? "Vertex AI"
             : job.provider === "alibaba"
               ? "Alibaba Model Studio"
-              : "LLM"}
+              : job.provider === "nexabot"
+                ? "NexaBot"
+                : "LLM"}
     </p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
     {job.generatedVoiceId && (

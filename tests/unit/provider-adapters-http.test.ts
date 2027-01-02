@@ -9,17 +9,19 @@ vi.mock("@/modules/generation/providers/config-store", async (importOriginal) =>
   const actual = await importOriginal<typeof import("@/modules/generation/providers/config-store")>();
   return {
     ...actual,
-    getEffectiveProviderConfig: vi.fn(async (_db: Database, provider: "elevenlabs" | "vertex" | "alibaba") => ({
+    getEffectiveProviderConfig: vi.fn(async (_db: Database, provider: "elevenlabs" | "vertex" | "alibaba" | "nexabot") => ({
       provider,
       enabled: true,
-      billingMode: provider === "elevenlabs" ? "prepaid_credits" : "postpaid_metered",
+      billingMode: provider === "elevenlabs" || provider === "nexabot" ? "prepaid_credits" : "postpaid_metered",
       region: provider === "vertex" ? "global" : provider === "alibaba" ? "ap-southeast-1" : "global",
       endpointConfig:
         provider === "vertex"
           ? { authMode: "auto", projectId: "kisalora-test-proj", location: "global", videoLocation: "us-central1" }
           : provider === "alibaba"
             ? { region: "ap-southeast-1", endpointMode: "dashscope_intl" }
-            : { dataResidency: "global", webhookEnabled: true },
+            : provider === "nexabot"
+              ? { nexabotPlanMode: "credits" }
+              : { dataResidency: "global", webhookEnabled: true },
       maxJobMicroUsd: 5_000_000,
       dailyBudgetMicroUsd: 50_000_000,
       monthlyBudgetMicroUsd: 500_000_000,
@@ -38,7 +40,7 @@ vi.mock("@/modules/generation/providers/key-pool", async (importOriginal) => {
     executeWithProviderKey: vi.fn(
       async <T>(
         _db: Database,
-        provider: "elevenlabs" | "vertex" | "alibaba",
+        provider: "elevenlabs" | "vertex" | "alibaba" | "nexabot",
         executor: (ctx: {
           keyId: string | null;
           secret: string;

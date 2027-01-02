@@ -149,10 +149,11 @@ export async function auditShotAudioVideo(
 
     const llmMode = getLlmProviderMode();
     if (options?.useMultimodal && deepQc.audioScan.hasAudioStream) {
-      if (llmMode === "mock") {
+      const vertexCfg = await getEffectiveProviderConfig(db, "vertex");
+      if (llmMode === "mock" && vertexCfg.enabled) {
         mode = "mock";
         summary = `${summary} [Mock Multimodal Audio Audit verified: clean diegetic audio, zero unwanted AI music.]`;
-      } else if (llmMode === "live" && !row.archivedAt && options.providerProcessingAccepted === true) {
+      } else if (llmMode === "live" && vertexCfg.enabled && !row.archivedAt && options.providerProcessingAccepted === true) {
         const [effective, geminiModel] = await Promise.all([
           db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
           resolveAvailableModel(db, {

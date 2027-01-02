@@ -36,6 +36,7 @@ import { quoteInput } from "@/modules/generation/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { renderMockImage } from "@/modules/generation/mock-image";
 import { queueAssetMaskInpaint, queueShotMultiTakeOrChunk } from "@/modules/generation/multi-take";
+import { queueAssetOutpaint } from "@/modules/generation/outpaint";
 import { updateProviderConfig } from "@/modules/generation/providers/config-store";
 import { quoteGeneratedScene } from "@/modules/generation/scene-generator";
 import {
@@ -61,6 +62,7 @@ import {
   updateSupportChatSettings,
 } from "@/modules/support/settings";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
+import { queueContinuousRoomToneBed } from "@/modules/timeline/room-tone";
 import {
   bindDesignedVoiceToCharacter,
   designVoiceFromCharacterPersona,
@@ -98,6 +100,7 @@ describe("dynamic AI provider kill-switch & cross-provider adaptation", () => {
     await updateProviderConfig(db, adminActorId, "vertex", { enabled: true });
     await updateProviderConfig(db, adminActorId, "alibaba", { enabled: true });
     await updateProviderConfig(db, adminActorId, "elevenlabs", { enabled: true });
+    await updateProviderConfig(db, adminActorId, "nexabot", { enabled: false });
   });
 
   async function addTopupCredits(ownerUserId: string, amount: number) {
@@ -851,13 +854,158 @@ describe("dynamic AI provider kill-switch & cross-provider adaptation", () => {
     });
     expect(autoVideo.modelCode).toBeNull();
 
-    // Sub-case B: ALL 3 providers OFF
+    // Sub-case B: ALL 4 providers OFF
     await updateProviderConfig(db, adminActorId, "elevenlabs", { enabled: false });
     expect(await listModels(db)).toEqual([]);
 
     const allOffStatus = await getGenerationWorkspaceStatus(db, creator.account.id, creator.project.id);
     expect(allOffStatus.enabledProviders).toEqual([]);
-    expect([...allOffStatus.disabledProviders].sort()).toEqual(["alibaba", "elevenlabs", "vertex"]);
+    expect([...allOffStatus.disabledProviders].sort()).toEqual(["alibaba", "elevenlabs", "nexabot", "vertex"]);
     expect(Object.values(allOffStatus.capabilities).every((v) => v === false)).toBe(true);
+  });
+
+  it("Scenario 8 — NexaBot dynamic opt-in, cross-provider failover (TTS/SFX/LLM/Explorer), zero-orphan Outpaint guard, and worker kill-switch", async () => {
+    const { db } = setup;
+    const creator = await fixture(db);
+    await grantPlan(db, creator.account.id, "creator");
+    await addTopupCredits(creator.account.id, 300);
+    const img = await createApprovedImage(creator.account.id, creator.project.id, "NexaBot Ref");
+    const { story, scene, dialogue } = await createStoryFixture(creator.project.id, img);
+
+    // 1. NexaBot is disabled by default -> hidden from listModels and direct quote rejected with 503 PROVIDER_DISABLED
+    expect((await listModels(db)).some((m) => m.provider === "nexabot")).toBe(false);
+    await expect(
+      createQuote(
+        db,
+        creator.account.id,
+        quoteInput.parse({
+          universeId: creator.project.id,
+          kind: "video",
+          modelCode: "video-nexabot-muse2",
+          parameters: { prompt: "Blocked while NexaBot disabled", durationSeconds: 10 },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 503, code: "PROVIDER_DISABLED" });
+
+    // 2. Outpaint fails over cleanly to Alibaba when Vertex is OFF (never crashes on hardcoded Vertex model!)
+    await updateProviderConfig(db, adminActorId, "vertex", { enabled: false });
+    const outpaintRes = await queueAssetOutpaint(
+      db,
+      creator.account.id,
+      img,
+      { targetAspect: "9:16", prompt: "Extend lush canopy skyward" },
+      randomUUID(),
+    );
+    const outpaintJob = await getJob(db, creator.account.id, outpaintRes.jobId);
+    expect(outpaintJob.modelCode).toBe("image-wan-pro");
+
+    // 3. Enable NexaBot and disable Vertex + Alibaba + ElevenLabs -> NexaBot becomes sole active provider!
+    await updateProviderConfig(db, adminActorId, "nexabot", { enabled: true });
+    await updateProviderConfig(db, adminActorId, "alibaba", { enabled: false });
+    await updateProviderConfig(db, adminActorId, "elevenlabs", { enabled: false });
+
+    // Outpaint rejects BEFORE persisting any derived canvas/mask assets (0 orphaned files!)
+    const assetsBeforeOutpaint = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(eq(storedImages.universeId, creator.project.id));
+    await expect(
+      queueAssetOutpaint(
+        db,
+        creator.account.id,
+        img,
+        { targetAspect: "9:16" },
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ status: 503, code: "PROVIDER_DISABLED" });
+    const assetsAfterOutpaint = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(eq(storedImages.universeId, creator.project.id));
+    expect(assetsAfterOutpaint).toHaveLength(assetsBeforeOutpaint.length);
+
+    // Capability flags reflect NexaBot-only reality (no visionLlm, no maskInpaint, no autoCaption; yes image/video/audio/sfx/music/dialogueTts/llm)
+    const nexaOnlyStatus = await getGenerationWorkspaceStatus(db, creator.account.id, creator.project.id);
+    expect(nexaOnlyStatus.enabledProviders).toEqual(["nexabot"]);
+    expect(nexaOnlyStatus.capabilities).toMatchObject({
+      image: true,
+      video: true,
+      audio: true,
+      sfx: true,
+      music: true,
+      llm: true,
+      dialogueTts: true,
+      promptExpand: true,
+      visionLlm: false,
+      maskInpaint: false,
+      lipSync: false,
+      autoCaption: false,
+    });
+
+    // Explorer automatically receives video-nexabot-omni (6 cr flat!) and image-nexabot-muse2 (3 cr)
+    const explorer = await fixture(db);
+    const explorerCatalog = await listModelsForAccount(db, explorer.account.id);
+    expect(explorerCatalog.models.find((m) => m.code === "video-nexabot-omni")?.allowedByPlan).toBe(true);
+    expect(explorerCatalog.models.find((m) => m.code === "image-nexabot-muse2")?.allowedByPlan).toBe(true);
+
+    const flatMuseQuote = await createQuote(
+      db,
+      creator.account.id,
+      quoteInput.parse({
+        universeId: creator.project.id,
+        kind: "video",
+        modelCode: "video-nexabot-muse2",
+        parameters: { prompt: "30-second emerald temple sweep", durationSeconds: 30 },
+      }),
+    );
+    expect(flatMuseQuote.creditAmount).toBe(10);
+
+    // Dialogue TTS fails over to voice-nexabot when ElevenLabs is disabled!
+    const ttsQuote = await quoteDialogueAudio(creator.account.id, dialogue.id, { quoteOnly: true });
+    expect(ttsQuote.modelCode).toBe("voice-nexabot");
+
+    // Room-Tone SFX fails over to audio-nexabot-sfx!
+    const roomTone = await queueContinuousRoomToneBed(creator.account.id, story.id, {
+      sceneId: scene.id,
+      durationSeconds: 10,
+      idempotencyKey: randomUUID(),
+    });
+    const roomToneJob = await getJob(db, creator.account.id, roomTone.jobId);
+    expect(roomToneJob.modelCode).toBe("audio-nexabot-sfx");
+
+    // Support Chat & Scene Generator fail over to llm-nexabot-chat, while Vision Sketch-to-Shots stays blocked (supportsVision: false)
+    const supportRuntime = await resolveSupportChatRuntimeModel();
+    expect(supportRuntime.mode).toBe("catalog");
+    if (supportRuntime.mode === "catalog") {
+      expect(supportRuntime.provider).toBe("nexabot");
+      expect(supportRuntime.modelCode).toBe("llm-nexabot-chat");
+    }
+
+    const sceneQuote = await quoteGeneratedScene(creator.account.id, story.id, {
+      prompt: "Kael meets the archivist at dawn",
+      shotCount: 2,
+    });
+    expect(sceneQuote.quoteId).toBeTruthy();
+
+    await expect(
+      translateStoryboardSketchToShots(creator.account.id, story.id, {
+        sketchDataUrl: await tinyPngDataUrl(),
+        desiredShotCount: 2,
+      }),
+    ).rejects.toMatchObject({ status: 503, code: "PROVIDER_DISABLED" });
+
+    // Worker pre-dispatch fresh DB check fails queued NexaBot job immediately if admin disables NexaBot mid-flight
+    const queuedNexa = await submitJob(
+      db,
+      creator.account.id,
+      { quoteId: flatMuseQuote.quoteId, acknowledgedWarningIds: [] },
+      randomUUID(),
+    );
+    await updateProviderConfig(db, adminActorId, "nexabot", { enabled: false });
+    await processGeneration(db, queuedNexa.jobId);
+    const failedJob = await getJob(db, creator.account.id, queuedNexa.jobId);
+    expect(failedJob.status).toBe("FAILED");
+    expect(failedJob.errorCode).toBe("PROVIDER_DISABLED");
+    expect(failedJob.creditsReserved).toBe(0);
   });
 });

@@ -12,7 +12,7 @@ CREATE TABLE "ai_provider_configs" (
 	"last_health_error" text,
 	"updated_by" uuid,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "ai_provider_configs_provider_check" CHECK ("ai_provider_configs"."provider" IN ('elevenlabs', 'vertex', 'alibaba')),
+	CONSTRAINT "ai_provider_configs_provider_check" CHECK ("ai_provider_configs"."provider" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')),
 	CONSTRAINT "ai_provider_configs_billing_check" CHECK ("ai_provider_configs"."billing_mode" IN ('credit_pool', 'postpaid')),
 	CONSTRAINT "ai_provider_configs_budget_check" CHECK (("ai_provider_configs"."max_job_micro_usd" IS NULL OR "ai_provider_configs"."max_job_micro_usd" > 0) AND ("ai_provider_configs"."daily_budget_micro_usd" IS NULL OR "ai_provider_configs"."daily_budget_micro_usd" > 0) AND ("ai_provider_configs"."monthly_budget_micro_usd" IS NULL OR "ai_provider_configs"."monthly_budget_micro_usd" > 0))
 );
@@ -32,7 +32,7 @@ CREATE TABLE "ai_provider_spend_ledger" (
 	"output_tokens" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
-	CONSTRAINT "ai_provider_spend_provider_check" CHECK ("ai_provider_spend_ledger"."provider" IN ('elevenlabs', 'vertex', 'alibaba', 'mock')),
+	CONSTRAINT "ai_provider_spend_provider_check" CHECK ("ai_provider_spend_ledger"."provider" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')),
 	CONSTRAINT "ai_provider_spend_status_check" CHECK ("ai_provider_spend_ledger"."status" IN ('RESERVED', 'COMMITTED', 'RELEASED')),
 	CONSTRAINT "ai_provider_spend_amounts_check" CHECK ("ai_provider_spend_ledger"."estimated_micro_usd" >= 0 AND ("ai_provider_spend_ledger"."actual_micro_usd" IS NULL OR "ai_provider_spend_ledger"."actual_micro_usd" >= 0))
 );
@@ -119,7 +119,7 @@ CREATE TABLE "provider_api_keys" (
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "provider_api_keys_provider_check" CHECK ("provider_api_keys"."provider" IN ('elevenlabs', 'vertex', 'alibaba')),
+	CONSTRAINT "provider_api_keys_provider_check" CHECK ("provider_api_keys"."provider" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')),
 	CONSTRAINT "provider_api_keys_type_check" CHECK ("provider_api_keys"."credential_type" IN ('api_key', 'gcp_service_account_json', 'gcp_wif_json')),
 	CONSTRAINT "provider_api_keys_priority_check" CHECK ("provider_api_keys"."priority" >= 0),
 	CONSTRAINT "provider_api_keys_errors_check" CHECK ("provider_api_keys"."consecutive_errors" >= 0),
@@ -233,13 +233,14 @@ ALTER TABLE "voucher_redemptions" ADD CONSTRAINT "voucher_redemptions_status_che
 --> statement-breakpoint
 ALTER TABLE "generation_quotes" DROP CONSTRAINT IF EXISTS "generation_quotes_provider_mode_check";
 --> statement-breakpoint
-ALTER TABLE "generation_quotes" ADD CONSTRAINT "generation_quotes_provider_mode_check" CHECK ("provider_mode" IN ('mock', 'elevenlabs', 'vertex', 'alibaba', 'openrouter', 'direct'));
+ALTER TABLE "generation_quotes" ADD CONSTRAINT "generation_quotes_provider_mode_check" CHECK ("provider_mode" IN ('mock', 'elevenlabs', 'vertex', 'alibaba', 'nexabot', 'openrouter', 'direct'));
 --> statement-breakpoint
 INSERT INTO "ai_provider_configs" ("provider", "enabled", "billing_mode", "region", "endpoint_config")
 VALUES
   ('elevenlabs', true, 'credit_pool', 'global', '{"dataResidency":"global","webhookEnabled":false}'::jsonb),
   ('vertex', true, 'postpaid', 'global', '{"authMode":"auto","location":"global","videoLocation":"us-central1"}'::jsonb),
-  ('alibaba', true, 'postpaid', 'ap-southeast-1', '{"region":"ap-southeast-1","endpointMode":"dashscope_intl"}'::jsonb)
+  ('alibaba', true, 'postpaid', 'ap-southeast-1', '{"region":"ap-southeast-1","endpointMode":"dashscope_intl"}'::jsonb),
+  ('nexabot', false, 'credit_pool', 'id', '{"nexabotPlanMode":"auto"}'::jsonb)
 ON CONFLICT ("provider") DO NOTHING;
 --> statement-breakpoint
 DELETE FROM "generation_model_catalog" WHERE "provider" IN ('fal', 'openrouter');
@@ -278,7 +279,14 @@ VALUES
   ('audio-isolation', 2, true, true, 42, 'audio', 'ElevenLabs Audio Isolation (Voice Cleaner)', 'elevenlabs', 'elevenlabs/audio-isolation', 'standard', 168000, 360, '{"operation":"audio_isolation","audioCategory":"isolated","minReferences":0,"maxReferences":0,"requiresAudioInput":true,"supportsAudioInput":true,"hiddenFromGenericPicker":true,"creditsPerMinute":42,"maxInputChars":500,"estimatedBytes":25000000,"syncSource":"provider_spec"}'::jsonb),
   ('audio-voice-changer', 2, true, true, 42, 'audio', 'ElevenLabs Voice Changer v2 (STS)', 'elevenlabs', 'elevenlabs/speech-to-speech/eleven_voice_changer_v2', 'premium', 168000, 365, '{"operation":"voice_changer","providerModelId":"eleven_voice_changer_v2","audioCategory":"voice_change","minReferences":0,"maxReferences":0,"requiresAudioInput":true,"supportsAudioInput":true,"hiddenFromGenericPicker":true,"creditsPerMinute":42,"maxInputChars":500,"estimatedBytes":25000000,"syncSource":"provider_spec"}'::jsonb),
   ('audio-voice-design', 2, true, true, 62, 'audio', 'ElevenLabs Custom Voice Design v4', 'elevenlabs', 'elevenlabs/text-to-voice/design', 'premium', 250000, 370, '{"operation":"voice_design","providerModelId":"eleven_ttv_v4","audioCategory":"voice","minReferences":0,"maxReferences":0,"allowWelcomeCredits":true,"maxInputChars":1000,"estimatedBytes":15000000,"syncSource":"provider_spec"}'::jsonb),
-  ('audio-dubbing', 2, true, true, 85, 'audio', 'ElevenLabs AI Audio Dubbing', 'elevenlabs', 'elevenlabs/dubbing', 'premium', 330000, 375, '{"operation":"dubbing","providerModelId":"dubbing_v1","audioCategory":"dub","minReferences":0,"maxReferences":0,"requiresAudioInput":true,"supportsAudioInput":true,"hiddenFromGenericPicker":true,"creditsPerMinute":85,"maxInputChars":500,"estimatedBytes":30000000,"syncSource":"provider_spec"}'::jsonb)
+  ('audio-dubbing', 2, true, true, 85, 'audio', 'ElevenLabs AI Audio Dubbing', 'elevenlabs', 'elevenlabs/dubbing', 'premium', 330000, 375, '{"operation":"dubbing","providerModelId":"dubbing_v1","audioCategory":"dub","minReferences":0,"maxReferences":0,"requiresAudioInput":true,"supportsAudioInput":true,"hiddenFromGenericPicker":true,"creditsPerMinute":85,"maxInputChars":500,"estimatedBytes":30000000,"syncSource":"provider_spec"}'::jsonb),
+  ('image-nexabot-muse2', 1, true, true, 3, 'image', 'NexaVids 2.0 Image (Muse 2)', 'nexabot', 'nexabot/premium/nexavids-img', 'standard', 7000, 70, '{"operation":"nexabot_premium_image","providerModelId":"nexavids","minReferences":0,"maxReferences":10,"supportedAspectRatios":["1:1","16:9","9:16","4:3","3:4"],"supportsNegativePrompt":false,"allowWelcomeCredits":true,"maxInputChars":3500,"estimatedBytes":8000000,"resolution":"2K","supportedResolutions":["2K"],"syncSource":"provider_spec"}'::jsonb),
+  ('video-nexabot-omni', 1, true, true, 6, 'video', 'NexaBot Omni Flash 1.2 (3–15s)', 'nexabot', 'nexabot/api/omni_flash', 'draft', 20000, 140, '{"operation":"nexabot_omni_video","providerModelId":"omni_flash","minReferences":0,"maxReferences":5,"supportedAspectRatios":["16:9","9:16"],"durationSeconds":8,"durationSpec":{"mode":"range","minSeconds":3,"maxSeconds":15,"stepSeconds":1,"defaultSeconds":8,"wireType":"number","supportsAutoSplit":true},"flatPerGeneration":true,"supportsVideoReference":true,"supportsNativeAudio":true,"supportsNegativePrompt":false,"allowWelcomeCredits":true,"maxInputChars":2500,"estimatedBytes":120000000,"resolution":"720p","supportedResolutions":["720p","1080p"],"syncSource":"provider_spec"}'::jsonb),
+  ('video-nexabot-muse2', 1, true, true, 10, 'video', 'NexaVids 2.0 · Muse 2 (4–30s)', 'nexabot', 'nexabot/premium/nexavids', 'standard', 32000, 145, '{"operation":"nexabot_premium_video","providerModelId":"nexavids","minReferences":0,"maxReferences":14,"supportedAspectRatios":["16:9","9:16","1:1","4:3","3:4"],"durationSeconds":10,"durationSpec":{"mode":"range","minSeconds":4,"maxSeconds":30,"stepSeconds":1,"defaultSeconds":10,"wireType":"number","supportsAutoSplit":true},"flatPerGeneration":true,"endFrameParam":"end_image","supportsVideoReference":true,"supportsNativeAudio":true,"supportsNegativePrompt":false,"allowWelcomeCredits":true,"maxInputChars":3500,"estimatedBytes":160000000,"resolution":"720p","supportedResolutions":["720p","1080p"],"syncSource":"provider_spec"}'::jsonb),
+  ('llm-nexabot-chat', 1, true, true, 1, 'llm', 'Nexa LLM (Text)', 'nexabot', 'nexabot/chat/nexa-llm', 'draft', 2000, 260, '{"operation":"nexabot_llm","providerModelId":"nexa-llm","supportsVision":false,"supportsStructuredOutput":true,"allowWelcomeCredits":true,"maxInputChars":12000,"maxOutputTokens":2500,"syncSource":"provider_spec"}'::jsonb),
+  ('voice-nexabot', 1, true, true, 2, 'audio', 'NexaBot Voice (ElevenLabs v4)', 'nexabot', 'nexabot/voice/eleven_v4', 'draft', 2000, 380, '{"operation":"nexabot_voice","providerModelId":"eleven_v4","audioCategory":"voice","minReferences":0,"maxReferences":0,"allowWelcomeCredits":true,"maxInputChars":4000,"estimatedBytes":15000000,"syncSource":"provider_spec"}'::jsonb),
+  ('audio-nexabot-sfx', 1, true, true, 2, 'audio', 'NexaBot Sound Effects v3', 'nexabot', 'nexabot/sound-effect/eleven_v3', 'draft', 2000, 385, '{"operation":"nexabot_sfx","providerModelId":"eleven_text_to_sound_v3","audioCategory":"sfx","minReferences":0,"maxReferences":0,"allowWelcomeCredits":true,"durationSeconds":5,"durationSpec":{"mode":"range","minSeconds":1,"maxSeconds":22,"stepSeconds":1,"defaultSeconds":5,"wireType":"number","supportsAutoSplit":false},"supportsLoop":true,"maxInputChars":500,"estimatedBytes":10000000,"syncSource":"provider_spec"}'::jsonb),
+  ('audio-nexabot-music', 1, true, true, 4, 'audio', 'NexaBot AI Music', 'nexabot', 'nexabot/api/music', 'draft', 10000, 390, '{"operation":"nexabot_music","providerModelId":"music","audioCategory":"music","minReferences":0,"maxReferences":0,"allowWelcomeCredits":true,"maxInputChars":1500,"estimatedBytes":25000000,"syncSource":"provider_spec"}'::jsonb)
 ON CONFLICT ("code", "version") DO NOTHING;
 --> statement-breakpoint
 INSERT INTO "credit_topup_packs" ("code", "name", "credits", "price_cents", "currency", "active", "sort_order")

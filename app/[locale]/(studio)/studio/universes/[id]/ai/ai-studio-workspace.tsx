@@ -34,7 +34,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "openrouter" | "direct";
+  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "nexabot" | "openrouter" | "direct";
   createdAt: string;
   approvedAt: string | null;
   cancelRequestedAt: string | null;
@@ -416,7 +416,9 @@ function JobCard({
               ? "Vertex AI"
               : job.provider === "alibaba"
                 ? "Alibaba Model Studio"
-                : "LLM"} · {job.creditAmount} cr
+                : job.provider === "nexabot"
+                  ? "NexaBot"
+                  : "LLM"} · {job.creditAmount} cr
       </small>
       {!terminalStatuses.has(job.status) && (
         <div className={css.jobMedia}>

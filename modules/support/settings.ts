@@ -7,7 +7,11 @@ import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { recordConfigAudit } from "@/modules/admin/audit";
 import { listCachedActiveModelRows } from "@/modules/generation/catalog-cache";
-import { getModelRegistryEntry, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import {
+  getModelRegistryEntry,
+  isLlmSupportedProvider,
+  type ActiveAiProvider,
+} from "@/modules/generation/model-registry";
 import {
   DEFAULT_SUPPORT_LLM_PRIORITY,
   getProviderAvailabilityMap,
@@ -140,7 +144,7 @@ export async function listActiveLlmModels() {
   ]);
 
   return rows
-    .filter((row) => row.kind === "llm" && (row.provider === "vertex" || row.provider === "alibaba"))
+    .filter((row) => row.kind === "llm" && isLlmSupportedProvider(row.provider))
     .map((row) => {
       const registry = getModelRegistryEntry(row.code);
       const providerKey = row.provider as ActiveAiProvider;
@@ -190,7 +194,7 @@ export async function resolveSupportChatRuntimeModel(
         ),
       getProviderAvailabilityMap(db),
     ]);
-    if (catalogRow && (catalogRow.provider === "vertex" || catalogRow.provider === "alibaba")) {
+    if (catalogRow && isLlmSupportedProvider(catalogRow.provider)) {
       const providerEnabled = availability[catalogRow.provider] !== false;
       if (catalogRow.enabled && providerEnabled) {
         const reg = getModelRegistryEntry(catalogRow.code);
@@ -218,7 +222,7 @@ export async function resolveSupportChatRuntimeModel(
         preferredCodes: DEFAULT_SUPPORT_LLM_PRIORITY,
         ignoreGenerationOff: true,
       });
-      if (fallbackModel && (fallbackModel.provider === "vertex" || fallbackModel.provider === "alibaba")) {
+      if (fallbackModel && isLlmSupportedProvider(fallbackModel.provider)) {
         return {
           mode: "catalog",
           modelCode: fallbackModel.code,
@@ -300,7 +304,7 @@ export async function updateSupportChatSettings(
       if (
         !catalogRow
         || catalogRow.kind !== "llm"
-        || (catalogRow.provider !== "vertex" && catalogRow.provider !== "alibaba")
+        || !isLlmSupportedProvider(catalogRow.provider)
       ) {
         throw new ApiError(400, "INVALID_SUPPORT_MODEL", "errors.validation");
       }

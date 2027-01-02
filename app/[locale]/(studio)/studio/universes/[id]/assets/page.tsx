@@ -107,7 +107,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
     mock: copy.generation.mock,
     elevenlabs: "ElevenLabs",
     vertex: "Vertex AI",
-    alibaba: "Alibaba Model Studio",
+    alibaba: a.sourceAlibaba,
+    nexabot: a.sourceNexabot,
     render: "MP4",
   };
   const activeFilters: ActiveAssetFilter[] = [

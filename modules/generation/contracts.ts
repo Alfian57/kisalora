@@ -121,6 +121,10 @@ export function generationPricingEstimate(
   }
 
   if (entry?.kind === "video") {
+    if (caps?.flatPerGeneration) {
+      return { credits: baseCredits, estimatedCostMicroUsd: baseCost };
+    }
+
     // Per-second video+audio processing (e.g. ElevenLabs Lip Sync v1: 14 cr/s, min 5s)
     if (caps?.requiresVideoInput && caps?.creditsPerSecond) {
       const minSec = caps.minBillableSeconds ?? 5;
@@ -367,9 +371,13 @@ export const quoteInput = z
       const videoRefOk = !model.capabilities.requiresVideoInput || Boolean(input.parameters.videoReferenceId);
       const audioRefOk = !model.capabilities.requiresAudioInput || Boolean(input.parameters.audioReferenceId);
       const op = model.capabilities.operation;
-      const audioTextRequired = model.kind === "audio" && (op === "tts" || op === "sfx" || op === "music");
+      const audioTextRequired =
+        model.kind === "audio"
+        && (op === "tts" || op === "sfx" || op === "music" || op === "nexabot_voice" || op === "nexabot_sfx" || op === "nexabot_music");
       const audioTextOk = !audioTextRequired
-        || (op === "tts" ? Boolean(input.parameters.text) : Boolean(input.parameters.text || input.parameters.prompt));
+        || (op === "tts" || op === "nexabot_voice"
+          ? Boolean(input.parameters.text)
+          : Boolean(input.parameters.text || input.parameters.prompt));
       const dialogueOk = op !== "dialogue" || Boolean(input.parameters.dialogueInputs?.length || input.parameters.text);
       const dubbingOk = op !== "dubbing" || Boolean(input.parameters.audioReferenceId || input.parameters.videoReferenceId);
       const voiceDesignOk = op !== "voice_design" || Boolean(input.parameters.voiceDescription || input.parameters.prompt || input.parameters.text);
@@ -428,6 +436,7 @@ export const jobProviderEnum = z.enum([
   "elevenlabs",
   "vertex",
   "alibaba",
+  "nexabot",
   // Legacy read compatibility only for historical rows; never generated for new jobs.
   "openrouter",
   "direct",

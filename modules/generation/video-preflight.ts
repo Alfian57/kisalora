@@ -28,6 +28,7 @@ import {
 import type { ImageEngineLock } from "@/modules/universe/creative-config";
 import type { ReferenceRoleBinding, VideoInputMode } from "./contracts";
 import { getModelRegistryEntry } from "./model-registry";
+import type { ProviderAvailabilityMap } from "./provider-availability";
 import { relayDepth } from "./relay-lineage";
 
 type Context = Awaited<ReturnType<typeof shotContinuity>> | null;
@@ -49,6 +50,7 @@ export async function videoPreflight(tx: Transaction, input: {
   direction: string;
   context: Context;
   imageEngineLock?: ImageEngineLock;
+  providerAvailability?: ProviderAvailabilityMap;
   locationInfo?: { description?: string; details?: Record<string, unknown>; spatialStage?: SpatialStageLayout } | null;
 }): Promise<ContinuityWarning[]> {
   const { context } = input;
@@ -75,18 +77,25 @@ export async function videoPreflight(tx: Transaction, input: {
     throw new ApiError(422, "INVALID_VIDEO_INPUT_MODE", "errors.invalidReference");
   }
 
-  // Single-Engine Image Lock soft warning (prevents cross-engine style/palette drift across keyframes)
+  // Single-Engine Image Lock soft warning (prevents cross-engine style/palette drift across keyframes;
+  // automatically suppressed if the locked provider was disabled by Admin so users are not nagged about an unavailable provider)
   if (input.kind === "image" && input.imageEngineLock?.enabled) {
     const lockedModel = input.imageEngineLock.lockedModelCode;
-    const lockedProvider = input.imageEngineLock.lockedProvider;
-    const modelMismatch = Boolean(lockedModel && input.modelCode !== lockedModel);
-    const providerMismatch = Boolean(lockedProvider && registry && registry.provider !== lockedProvider);
-    if (modelMismatch || providerMismatch) {
-      warn(
-        "crossEngineStyleDrift",
-        lockedModel ?? lockedProvider ?? undefined,
-        `${input.modelCode} (${registry?.provider ?? "unknown"})`,
-      );
+    const lockedReg = lockedModel ? getModelRegistryEntry(lockedModel) : undefined;
+    const lockedProvider = input.imageEngineLock.lockedProvider ?? lockedReg?.provider ?? null;
+    const lockedProviderEnabled = lockedProvider && input.providerAvailability
+      ? input.providerAvailability[lockedProvider] !== false
+      : true;
+    if (lockedProviderEnabled) {
+      const modelMismatch = Boolean(lockedModel && input.modelCode !== lockedModel);
+      const providerMismatch = Boolean(lockedProvider && registry && registry.provider !== lockedProvider);
+      if (modelMismatch || providerMismatch) {
+        warn(
+          "crossEngineStyleDrift",
+          lockedModel ?? lockedProvider ?? undefined,
+          `${input.modelCode} (${registry?.provider ?? "unknown"})`,
+        );
+      }
     }
   }
 

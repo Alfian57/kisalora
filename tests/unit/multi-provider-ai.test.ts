@@ -21,12 +21,15 @@ import {
   MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
   modelRegistry,
 } from "@/modules/generation/model-registry";
+import { generationPricingEstimate } from "@/modules/generation/contracts";
 import {
   alibabaEndpointConfigInput,
   buildAlibabaApiBaseUrl,
   buildElevenLabsApiBaseUrl,
+  buildNexabotApiBaseUrl,
   buildVertexApiBaseUrl,
   elevenlabsEndpointConfigInput,
+  nexabotEndpointConfigInput,
   vertexEndpointConfigInput,
 } from "@/modules/generation/providers/config-store";
 import {
@@ -91,6 +94,7 @@ describe("secrets encryption (dedicated SECRETS_ENCRYPTION_KEY, no BETTER_AUTH_S
     const leaky = [
       "HTTP 401 for Bearer ya29.a0AfB_byC1234567890abcdef",
       "xi-api-key: sk_elevenlabs_secret_9876543210",
+      "x-api-key: nxb_nexabot_secret_abcdef0123456789",
       "dashscope key sk-1234567890abcdefghijklmnop failed",
       "https://api.example.com/v1?key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz12345",
       "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY-----",
@@ -100,6 +104,7 @@ describe("secrets encryption (dedicated SECRETS_ENCRYPTION_KEY, no BETTER_AUTH_S
     const cleaned = sanitizeProviderErrorMessage(leaky);
     expect(cleaned).not.toContain("ya29.a0AfB_byC1234567890abcdef");
     expect(cleaned).not.toContain("sk_elevenlabs_secret_9876543210");
+    expect(cleaned).not.toContain("nxb_nexabot_secret_abcdef0123456789");
     expect(cleaned).not.toContain("sk-1234567890abcdefghijklmnop");
     expect(cleaned).not.toContain("AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz12345");
     expect(cleaned).not.toContain("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj");
@@ -224,6 +229,12 @@ describe("anti-SSRF official provider base URL builders & config validation", ()
     expect(buildElevenLabsApiBaseUrl({ dataResidency: "global" })).toBe("https://api.elevenlabs.io");
     expect(buildElevenLabsApiBaseUrl({ dataResidency: "eu" })).toBe("https://api.eu.residency.elevenlabs.io");
     expect(buildElevenLabsApiBaseUrl({ dataResidency: "in" })).toBe("https://api.in.residency.elevenlabs.io");
+
+    vi.stubEnv("NEXABOT_BASE_URL", "http://169.254.169.254");
+    expect(buildNexabotApiBaseUrl()).toBe("https://nexabot.id");
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("NEXABOT_BASE_URL", "http://127.0.0.1:4123/");
+    expect(buildNexabotApiBaseUrl()).toBe("http://127.0.0.1:4123");
   });
 
   it("rejects arbitrary raw URLs and invalid regions/workspace IDs in admin config schemas", () => {
@@ -272,6 +283,11 @@ describe("anti-SSRF official provider base URL builders & config validation", ()
 
     expect(elevenlabsEndpointConfigInput.safeParse({ dataResidency: "eu", webhookEnabled: true }).success).toBe(true);
     expect(elevenlabsEndpointConfigInput.safeParse({ dataResidency: "mars" }).success).toBe(false);
+
+    expect(nexabotEndpointConfigInput.safeParse({ nexabotPlanMode: "muse_api_unlimited" }).success).toBe(true);
+    expect(nexabotEndpointConfigInput.safeParse({ nexabotPlanMode: "credits" }).success).toBe(true);
+    expect(nexabotEndpointConfigInput.safeParse({ nexabotPlanMode: "invalid_mode" }).success).toBe(false);
+    expect(nexabotEndpointConfigInput.safeParse({ baseUrl: "https://evil.example" }).success).toBe(false);
   });
 });
 
@@ -304,6 +320,22 @@ describe("provider HTTP error taxonomy & failover classification", () => {
     expect(
       classifyProviderHttpError("alibaba", 400, '{"message":"Invalid prompt parameter"}'),
     ).toMatchObject({ category: "BAD_REQUEST", shouldFailover: false });
+
+    expect(
+      classifyProviderHttpError("nexabot", 401, '{"ok":false,"error":"Invalid API key"}'),
+    ).toMatchObject({ category: "AUTH_INVALID", shouldFailover: true });
+    expect(
+      classifyProviderHttpError("nexabot", 402, '{"ok":false,"error":"Insufficient credit"}'),
+    ).toMatchObject({ category: "QUOTA_OR_BILLING", shouldFailover: true });
+    expect(
+      classifyProviderHttpError("nexabot", 429, '{"ok":false,"error":"Parallel slot full"}'),
+    ).toMatchObject({ category: "RATE_LIMIT", shouldFailover: true });
+    expect(
+      classifyProviderHttpError("nexabot", 503, "Service Unavailable"),
+    ).toMatchObject({ category: "PROVIDER_OUTAGE", shouldFailover: true });
+    expect(
+      classifyProviderHttpError("nexabot", 400, '{"ok":false,"error":"prompt is required"}'),
+    ).toMatchObject({ category: "BAD_REQUEST", shouldFailover: false });
   });
 });
 
@@ -328,10 +360,10 @@ describe("admin step-up re-authentication token security", () => {
   });
 });
 
-describe("3-provider 33-model catalog invariants & unit economics", () => {
-  it("locks exact provider distribution, removes OpenRouter/fal/Flows, and fits Explorer trial video inside 30 welcome credits", () => {
-    expect(modelRegistry).toHaveLength(33);
-    const counts = { elevenlabs: 0, vertex: 0, alibaba: 0 };
+describe("4-provider 40-model catalog invariants & unit economics", () => {
+  it("locks exact provider distribution, removes OpenRouter/fal/Flows, validates flat-rate NexaBot pricing, and fits Explorer trial video inside 45 welcome credits", () => {
+    expect(modelRegistry).toHaveLength(40);
+    const counts = { elevenlabs: 0, vertex: 0, alibaba: 0, nexabot: 0 };
     for (const model of modelRegistry) {
       counts[model.provider] += 1;
       expect(model.endpoint).not.toMatch(/openrouter|fal-ai|elevenlabs\/flows/i);
@@ -339,7 +371,23 @@ describe("3-provider 33-model catalog invariants & unit economics", () => {
         MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
       );
     }
-    expect(counts).toEqual({ elevenlabs: 15, vertex: 9, alibaba: 9 });
+    expect(counts).toEqual({ elevenlabs: 15, vertex: 9, alibaba: 9, nexabot: 7 });
+
+    // Flat-rate NexaBot video pricing stays constant regardless of clip duration
+    expect(generationPricingEstimate("video-nexabot-muse2", "", undefined, { durationSeconds: 4 }).credits).toBe(10);
+    expect(generationPricingEstimate("video-nexabot-muse2", "", undefined, { durationSeconds: 10 }).credits).toBe(10);
+    expect(generationPricingEstimate("video-nexabot-muse2", "", undefined, { durationSeconds: 30 }).credits).toBe(10);
+    expect(generationPricingEstimate("video-nexabot-omni", "", undefined, { durationSeconds: 3 }).credits).toBe(6);
+    expect(generationPricingEstimate("video-nexabot-omni", "", undefined, { durationSeconds: 8 }).credits).toBe(6);
+    expect(generationPricingEstimate("video-nexabot-omni", "", undefined, { durationSeconds: 15 }).credits).toBe(6);
+
+    // Starter, Creator, and Studio include all 7 NexaBot models by default
+    const nexabotCodes = modelRegistry.filter((m) => m.provider === "nexabot").map((m) => m.code);
+    for (const planCode of ["starter", "creator", "studio"] as const) {
+      for (const code of nexabotCodes) {
+        expect(defaultPlanAllowedModels[planCode]).toContain(code);
+      }
+    }
 
     // Explorer 45 welcome credits afford full end-to-end trial (Master Sheet 7 + Storyboard Sheet 7 + Veo 3.1 Lite 4s 29 + 2 LLM)
     const explorer = plansCatalog.find((p) => p.code === "explorer")!;

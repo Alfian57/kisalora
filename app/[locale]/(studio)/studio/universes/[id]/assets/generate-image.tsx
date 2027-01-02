@@ -120,10 +120,7 @@ export function GenerateImage({
   const [audioReferenceId, setAudioReferenceId] = useState("");
   const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
-  const [selectedModelCode, setSelectedModelCode] = useState<string>(
-    line ? (line.spokenLanguage.toLowerCase().startsWith("id") ? "voice-id" : "voice-en")
-      : initialReference ? "image-reference" : "image-wan-standard",
-  );
+  const [selectedModelCode, setSelectedModelCode] = useState<string>("");
   const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
   const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");
   const [autoReferences, setAutoReferences] = useState(Boolean(shotId));
@@ -300,11 +297,8 @@ export function GenerateImage({
             setQuote(null);
             setReferences(initialReference ? [initialReference] : []);
             setKind(nextKind);
-            setSelectedModelCode(
-              nextKind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                : nextKind === "video" ? "video-preview-4s"
-                  : initialReference ? "image-reference" : "image-draft",
-            );
+            setSelectedModelCode("");
+            setSelectedModel(undefined);
           }}>
             <option value="image">{copy.image}</option>
             <option value="video">{copy.video}</option>

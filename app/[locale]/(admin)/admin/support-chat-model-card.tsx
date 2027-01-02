@@ -11,6 +11,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
+import { getProviderDisplayName } from "@/modules/generation/model-registry";
 import {
   supportChatSettingSchema,
   type SupportChatMode,
@@ -184,7 +185,7 @@ export function SupportChatModelCard({
                   code: model.code,
                   displayName: model.displayName ?? model.code,
                   endpoint: model.endpoint,
-                  subtitle: `${model.provider === "vertex" ? "Vertex AI" : "Alibaba"} · ${model.endpoint || model.code}`,
+                  subtitle: `${getProviderDisplayName(model.provider, { short: true })} · ${model.endpoint || model.code}`,
                   locked,
                   lockLabel: providerOff
                     ? (isId ? "Provider Nonaktif" : "Provider Off")

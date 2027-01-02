@@ -29,6 +29,7 @@ import {
   releaseProviderSpendById,
   reserveProviderSpend,
 } from "@/modules/generation/budget";
+import { isLlmSupportedProvider } from "@/modules/generation/model-registry";
 import { ModerationError } from "@/modules/generation/moderation";
 import {
   DEFAULT_QA_VISION_LLM_PRIORITY,
@@ -375,7 +376,7 @@ export async function runShotKeyframeQa(
         resolveAvailableModel(db, {
           kind: "llm",
           preferredCodes: DEFAULT_QA_VISION_LLM_PRIORITY,
-          predicate: (m) => m.capabilities.supportsVision !== false,
+          predicate: (m) => m.capabilities.supportsVision === true,
           ignoreGenerationOff: true,
         }),
       ]);
@@ -383,7 +384,7 @@ export async function runShotKeyframeQa(
         role === "owner"
         && effective.limits.advancedContinuity
         && visionModel
-        && (visionModel.provider === "vertex" || visionModel.provider === "alibaba")
+        && isLlmSupportedProvider(visionModel.provider)
       ) {
         const providerCfg = await getEffectiveProviderConfig(db, visionModel.provider);
         if (providerCfg.enabled) {

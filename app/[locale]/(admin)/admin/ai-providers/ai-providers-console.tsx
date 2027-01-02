@@ -6,7 +6,7 @@ import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import type { AdminAiProvidersOverview } from "@/modules/admin/ai-providers";
-import type { ActiveAiProvider } from "@/modules/generation/model-registry";
+import { activeAiProviders, type ActiveAiProvider } from "@/modules/generation/model-registry";
 import { AdminHeading, AdminStatus } from "../admin-ui";
 import styles from "../admin.module.css";
 import { ProviderBillingCard } from "./provider-billing-card";
@@ -15,7 +15,7 @@ import { AiProviderLogo } from "./provider-logos";
 import { ProviderSettingsCard } from "./provider-settings-card";
 import { ReauthDialog } from "./reauth-dialog";
 
-const PROVIDER_TABS: readonly ActiveAiProvider[] = ["elevenlabs", "vertex", "alibaba"];
+const PROVIDER_TABS: readonly ActiveAiProvider[] = activeAiProviders;
 
 function formatCompactUsd(microUsd: number): string {
   return `$${(microUsd / 1_000_000).toFixed(microUsd >= 1_000_000 ? 2 : 4)}`;

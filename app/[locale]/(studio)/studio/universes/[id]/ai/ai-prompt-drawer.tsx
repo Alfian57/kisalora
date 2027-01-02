@@ -60,7 +60,7 @@ const jobSchema = z.object({
     modelCode: z.string(),
     assetId: z.uuid().nullable(),
     errorCode: z.string().nullable(),
-    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "openrouter", "direct"]),
+    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "nexabot", "openrouter", "direct"]),
   }),
 });
 
@@ -360,13 +360,7 @@ export function AiPromptWorkbench({
     setError("");
     setQuote(null);
     try {
-      const modelCode = selectedModelCode || (
-        activeKind === "audio"
-          ? language === "id" ? "voice-id" : "voice-en"
-          : activeKind === "video"
-            ? "video-preview-4s"
-            : references.length > 0 ? "image-reference" : "image-draft"
-      );
+      const modelCode = selectedModelCode || selectedModel.code;
 
       const parameters = activeKind === "audio"
         ? { text: prompt.trim(), language, feature, ...(title.trim() ? { title: title.trim() } : {}) }
@@ -549,11 +543,7 @@ export function AiPromptWorkbench({
                   setKind(mode);
                   setQuote(null);
                   setError("");
-                  setSelectedModelCode(
-                    mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                      : mode === "video" ? "video-preview-4s"
-                        : references.length > 0 ? "image-reference" : "image-wan-standard",
-                  );
+                  setSelectedModelCode("");
                   setResolution("");
                 }}
               >

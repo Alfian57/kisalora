@@ -40,13 +40,14 @@ import { extractAndPersistVideoTailFrame } from "./frame-extractor";
 import { renderMockImage } from "./mock-image";
 import { renderMockAdvancedAudio, renderMockLipSyncVideo, renderMockVideo } from "./mock-media";
 import {
+  activeAiProviders,
   getModelRegistryEntry,
   resolveEffectiveDurationSeconds,
   type ActiveAiProvider,
   type ModelCapabilities,
 } from "./model-registry";
 import { resolveElevenLabsOperation } from "./providers/elevenlabs";
-import { getEffectiveProviderConfig } from "./providers/config-store";
+import { getFreshProviderEnabled } from "./providers/config-store";
 import { getMediaProviderAdapter, isActiveAiProvider } from "./providers/registry";
 import type { ExtractedStemFile } from "./providers/types";
 import { releaseGeneration } from "./service";
@@ -291,7 +292,7 @@ async function readGenerationInput(
   if (!row) return null;
   const entry = getModelRegistryEntry(row.modelCode);
   const kind = z.enum(["image", "audio", "video"]).safeParse(row.kind);
-  const providerMode = z.enum(["mock", "elevenlabs", "vertex", "alibaba"]).safeParse(row.providerMode);
+  const providerMode = z.enum(["mock", ...activeAiProviders]).safeParse(row.providerMode);
   if (!entry || !kind.success || !providerMode.success || entry.kind !== kind.data) return null;
 
   const [catalogRow] = await db
@@ -356,8 +357,8 @@ async function executeLiveProviderMedia(
   };
 
   if (!requestId) {
-    const providerCfg = await getEffectiveProviderConfig(db, provider);
-    if (!providerCfg.enabled) {
+    const providerEnabled = await getFreshProviderEnabled(db, provider);
+    if (!providerEnabled) {
       throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
     }
     if (!(await adapter.isConfigured(db))) {
@@ -543,8 +544,8 @@ async function processStructuredTask(
         ? quote.providerMode
         : taskRegistry?.provider;
       if (taskProvider) {
-        const providerCfg = await getEffectiveProviderConfig(db, taskProvider);
-        if (!providerCfg.enabled) {
+        const providerEnabled = await getFreshProviderEnabled(db, taskProvider);
+        if (!providerEnabled) {
           throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
         }
       }
@@ -869,8 +870,8 @@ export async function processGeneration(db: Database, id: string) {
     } else {
       const mockRegistry = getModelRegistryEntry(input.modelCode);
       if (mockRegistry) {
-        const providerCfg = await getEffectiveProviderConfig(db, mockRegistry.provider);
-        if (!providerCfg.enabled) {
+        const providerEnabled = await getFreshProviderEnabled(db, mockRegistry.provider);
+        if (!providerEnabled) {
           throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
         }
       }

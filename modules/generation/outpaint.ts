@@ -4,9 +4,11 @@ import type { Database } from "@/db/connect";
 import { storedImages } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { materializeAsset } from "@/modules/asset/storage";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { quoteInput } from "./contracts";
 import { prepareOutpaintCanvasAndMask, type OutpaintTargetAspect } from "./outpaint-core";
 import { persistDerivedImageAsset } from "./pixel-tools";
+import { DEFAULT_MASK_INPAINT_PRIORITY, resolveAvailableModel } from "./provider-availability";
 import { createQuote, submitJob } from "./service";
 
 /**
@@ -42,6 +44,20 @@ export async function queueAssetOutpaint(
     )
     .limit(1);
   if (!source) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  // Resolve an active mask-inpaint model BEFORE persisting derived canvas/mask assets so
+  // disabling Vertex AI automatically fails over to Alibaba (or fails fast with 0 orphaned files).
+  const effectivePlan = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  const chosenModel = await resolveAvailableModel(db, {
+    kind: "image",
+    explicitCode: input.modelCode,
+    preferredCodes: DEFAULT_MASK_INPAINT_PRIORITY,
+    allowedModelCodes: effectivePlan.limits.allowedModelCodes,
+    predicate: (m) => Boolean(m.capabilities.supportsMaskInpaint),
+  });
+  if (!chosenModel || (input.modelCode && chosenModel.code !== input.modelCode)) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
 
   const mat = await materializeAsset(ownerId, source.universeId, "image", source.id);
   let prepared;
@@ -100,7 +116,7 @@ export async function queueAssetOutpaint(
     quoteInput.parse({
       universeId: source.universeId,
       kind: "image",
-      modelCode: input.modelCode ?? "image-nano-banana-3",
+      modelCode: chosenModel.code,
       ...(input.shotId ? { shotId: input.shotId } : {}),
       referenceSelection: "manual",
       referenceVersionIds: [padded.assetId],

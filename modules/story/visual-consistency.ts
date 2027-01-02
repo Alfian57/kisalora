@@ -36,6 +36,7 @@ import {
   releaseProviderSpendById,
   reserveProviderSpend,
 } from "@/modules/generation/budget";
+import { isLlmSupportedProvider } from "@/modules/generation/model-registry";
 import { ModerationError } from "@/modules/generation/moderation";
 import {
   DEFAULT_QA_VISION_LLM_PRIORITY,
@@ -460,11 +461,11 @@ export async function analyzeShotVisualConsistency(
       resolveAvailableModel(db, {
         kind: "llm",
         preferredCodes: DEFAULT_QA_VISION_LLM_PRIORITY,
-        predicate: (m) => m.capabilities.supportsVision !== false,
+        predicate: (m) => m.capabilities.supportsVision === true,
         ignoreGenerationOff: true,
       }),
     ]);
-    if (resolvedVision && (resolvedVision.provider === "vertex" || resolvedVision.provider === "alibaba")) {
+    if (resolvedVision && isLlmSupportedProvider(resolvedVision.provider)) {
       const visionProviderCfg = await getEffectiveProviderConfig(db, resolvedVision.provider);
       visionModel = resolvedVision;
       visionProviderMaxJobMicroUsd = visionProviderCfg.maxJobMicroUsd;
@@ -476,7 +477,7 @@ export async function analyzeShotVisualConsistency(
         && Boolean(effective.limits.advancedContinuity);
     }
   }
-  if (allowLiveVision && visionModel && (visionModel.provider === "vertex" || visionModel.provider === "alibaba")) {
+  if (allowLiveVision && visionModel && isLlmSupportedProvider(visionModel.provider)) {
     const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
     const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
     const cached = await readCachedVisionResult(cacheKey);

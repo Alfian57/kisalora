@@ -105,7 +105,7 @@ export function SceneGeneratorPanel({
     !normalizedDefaultLang.startsWith("id") && !normalizedDefaultLang.startsWith("en") ? (defaultLanguage ?? "") : "",
   );
   const customToneOptions = (creativeConfig?.sceneTones ?? []).filter((item) => !builtinToneSet.has(item.slug));
-  const [modelCode, setModelCode] = useState("llm-qwen-flash");
+  const [modelCode, setModelCode] = useState("");
   const [availableLlmModels, setAvailableLlmModels] = useState<SelectableAiModel[]>([]);
   const [llmModelsLoaded, setLlmModelsLoaded] = useState(false);
   const [cameraAngleMode, setCameraAngleMode] = useState<CameraAngleMode>("auto");

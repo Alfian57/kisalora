@@ -544,7 +544,7 @@
       "checkConstraints": {
         "ai_provider_configs_provider_check": {
           "name": "ai_provider_configs_provider_check",
-          "value": "\"ai_provider_configs\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba')"
+          "value": "\"ai_provider_configs\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')"
         },
         "ai_provider_configs_billing_check": {
           "name": "ai_provider_configs_billing_check",
@@ -750,7 +750,7 @@
       "checkConstraints": {
         "ai_provider_spend_provider_check": {
           "name": "ai_provider_spend_provider_check",
-          "value": "\"ai_provider_spend_ledger\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba', 'mock')"
+          "value": "\"ai_provider_spend_ledger\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')"
         },
         "ai_provider_spend_status_check": {
           "name": "ai_provider_spend_status_check",
@@ -7410,7 +7410,7 @@
       "checkConstraints": {
         "provider_api_keys_provider_check": {
           "name": "provider_api_keys_provider_check",
-          "value": "\"provider_api_keys\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba')"
+          "value": "\"provider_api_keys\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')"
         },
         "provider_api_keys_type_check": {
           "name": "provider_api_keys_type_check",

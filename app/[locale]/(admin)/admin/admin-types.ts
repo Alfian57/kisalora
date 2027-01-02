@@ -1,3 +1,4 @@
+import type { ActiveAiProvider } from "@/modules/generation/model-registry";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type { SupportChatSetting } from "@/modules/support/settings-contract";
 
@@ -8,7 +9,7 @@ export type AdminSupportChatSummary = {
   effectiveRuntime?: {
     mode: "rag_only" | "catalog";
     modelCode: string | null;
-    provider: "elevenlabs" | "vertex" | "alibaba" | null;
+    provider: ActiveAiProvider | null;
     displayName: string;
     fallbackFromModelCode: string | null;
     fallbackReason: "provider_disabled" | "model_disabled" | null;

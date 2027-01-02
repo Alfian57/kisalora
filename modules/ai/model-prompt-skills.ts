@@ -9,7 +9,12 @@ import {
   releaseProviderSpendById,
   reserveProviderSpend,
 } from "@/modules/generation/budget";
-import { getModelRegistryEntry, type ModelKind } from "@/modules/generation/model-registry";
+import {
+  getModelRegistryEntry,
+  isLlmSupportedProvider,
+  type LlmSupportedProvider,
+  type ModelKind,
+} from "@/modules/generation/model-registry";
 import { moderateContent, ModerationError } from "@/modules/generation/moderation";
 import {
   DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY,
@@ -29,6 +34,8 @@ export type ModelPromptFamily =
   | "wan_video"
   | "veo"
   | "gemini_omni"
+  | "nexavids"
+  | "nexabot_omni"
   | "generic";
 
 export type MicroBeatsInput = {
@@ -44,6 +51,8 @@ export function resolveModelPromptFamily(modelCode?: string): ModelPromptFamily 
   const reg = getModelRegistryEntry(modelCode);
   const providerId = (reg?.capabilities.providerModelId ?? reg?.endpoint ?? modelCode).toLowerCase();
   if (providerId.includes("happywan")) return "happywan";
+  if (providerId.includes("nexavids") || modelCode.includes("nexabot-muse2")) return "nexavids";
+  if (providerId.includes("omni_flash") || modelCode.includes("nexabot-omni")) return "nexabot_omni";
   if (providerId.includes("veo")) return "veo";
   if (providerId.includes("gemini-omni")) return "gemini_omni";
   if (providerId.includes("wan2.7-i2v") || providerId.includes("wan2.7-t2v")) return "wan_video";
@@ -178,6 +187,14 @@ export function applyModelPromptSkill(input: {
     parts.push(
       "Gemini Omni Video Skill: unified visual-and-audio cinematography with natural lip/dialogue synchronization, expressive blocking, and consistent lighting from references.",
     );
+  } else if (family === "nexavids") {
+    parts.push(
+      "NexaVids 2.0 (Muse 2) Cinema Skill: cohesive multi-second visual storytelling with locked character & wardrobe fidelity from supplied references, natural physical motion, motivated practical lighting, and synchronized diegetic audio.",
+    );
+  } else if (family === "nexabot_omni") {
+    parts.push(
+      "Omni Flash 1.2 Skill: clean continuous single-shot cinematography with steady camera trajectory, crisp focal subject preservation, and natural ambient motion.",
+    );
   } else if (family === "z_image") {
     parts.push(
       "Z-Image Turbo Skill: crisp rapid concept framing, clear focal silhouette, balanced exposure and direct visual storytelling without clutter.",
@@ -280,7 +297,7 @@ export async function expandPromptWithModelSkill(input: {
         ignoreGenerationOff: true,
       })
     : null;
-  if (input.db && (!resolvedExpander || (resolvedExpander.provider !== "vertex" && resolvedExpander.provider !== "alibaba"))) {
+  if (input.db && (!resolvedExpander || !isLlmSupportedProvider(resolvedExpander.provider))) {
     throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
   }
 
@@ -337,8 +354,10 @@ export async function expandPromptWithModelSkill(input: {
   const fallbackExpanded = `${input.brief.trim()} ${skill.prefixDirective}`.slice(0, maxChars);
   const defaultEntry = getModelRegistryEntry("llm-qwen-flash");
   const expanderCode = resolvedExpander?.code ?? "llm-qwen-flash";
-  const expanderProvider: "vertex" | "alibaba" =
-    resolvedExpander?.provider === "vertex" ? "vertex" : "alibaba";
+  const expanderProvider: LlmSupportedProvider =
+    resolvedExpander && isLlmSupportedProvider(resolvedExpander.provider)
+      ? resolvedExpander.provider
+      : "alibaba";
   const expanderEndpoint = resolvedExpander?.endpoint ?? defaultEntry?.endpoint ?? "qwen-3.8-flash";
   const expanderCost = resolvedExpander?.estimatedCostMicroUsd ?? defaultEntry?.estimatedCostMicroUsd ?? 1000;
   let spendId: string | null = null;

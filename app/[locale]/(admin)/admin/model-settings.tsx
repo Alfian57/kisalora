@@ -19,7 +19,14 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { formatAppDate } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
-import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
+import {
+  activeAiProviders,
+  getProviderDisplayName,
+  modelKinds,
+  MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
+  type ActiveAiProvider,
+  type ModelKind,
+} from "@/modules/generation/model-registry";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import type { AdminModelVersion, AdminSupportChatSummary } from "./admin-types";
@@ -44,10 +51,7 @@ const shortKindLabels: Record<ModelKind, { en: string; id: string }> = {
 };
 
 function providerLabel(provider: string | undefined) {
-  if (provider === "vertex") return "Vertex AI";
-  if (provider === "alibaba") return "Alibaba";
-  if (provider === "elevenlabs") return "ElevenLabs";
-  return provider ?? "AI";
+  return getProviderDisplayName(provider, { short: true });
 }
 
 function modelDurationLabel(model: AdminModelVersion) {
@@ -81,9 +85,9 @@ export function ModelSettings({
   const rawKind = params.get("kind");
   const kindFilter: KindFilter = modelKinds.includes(rawKind as ModelKind) ? (rawKind as ModelKind) : "all";
   const rawProvider = params.get("provider");
-  const providerFilter =
-    rawProvider === "vertex" || rawProvider === "alibaba" || rawProvider === "elevenlabs"
-      ? rawProvider
+  const providerFilter: "all" | ActiveAiProvider =
+    (activeAiProviders as readonly string[]).includes(rawProvider ?? "")
+      ? (rawProvider as ActiveAiProvider)
       : "all";
   const [syncing, setSyncing] = useState(false);
   const [editing, setEditing] = useState<AdminModelVersion | null>(null);
@@ -225,9 +229,9 @@ export function ModelSettings({
           onChange={(e) => pushLocal({ provider: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua Provider" : "All Providers"}</option>
-          <option value="vertex">{providerLabel("vertex")}</option>
-          <option value="alibaba">{providerLabel("alibaba")}</option>
-          <option value="elevenlabs">{providerLabel("elevenlabs")}</option>
+          {activeAiProviders.map((providerKey) => (
+            <option key={providerKey} value={providerKey}>{providerLabel(providerKey)}</option>
+          ))}
         </select>
 
         <div className={styles.searchField}>

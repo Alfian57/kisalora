@@ -23,7 +23,7 @@ export type RedisCacheConfig = {
   commandTimeoutMs: number;
 };
 
-export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
+export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba" | "nexabot";
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -245,6 +245,9 @@ export function getProviderMediaHostSuffixes(provider: LiveAiProvider): string[]
   }
   if (provider === "vertex") {
     return ["storage.googleapis.com", "aiplatform.googleapis.com"];
+  }
+  if (provider === "nexabot") {
+    return ["nexabot.id", "supabase.co"];
   }
   return ["oss-accelerate.aliyuncs.com", "aliyuncs.com"];
 }

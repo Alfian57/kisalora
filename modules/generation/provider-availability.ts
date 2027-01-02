@@ -14,6 +14,7 @@ import {
   type ModelTier,
 } from "./model-registry";
 import {
+  defaultProviderSeed,
   getEffectiveProviderConfig,
   listEffectiveProviderConfigs,
 } from "./providers/config-store";
@@ -26,6 +27,8 @@ export type AiCapabilityFlags = {
   video: boolean;
   llm: boolean;
   audio: boolean;
+  sfx: boolean;
+  music: boolean;
   maskInpaint: boolean;
   lipSync: boolean;
   autoCaption: boolean;
@@ -54,11 +57,24 @@ export type EffectiveAvailableModel = ResolvedAvailableModel;
 
 export const EXPLORER_FALLBACK_VIDEO_MODEL = "video-happywan-draft";
 
+export const EXPLORER_VIDEO_FALLBACK_CHAIN = [
+  "video-happywan-draft",
+  "video-nexabot-omni",
+  "video-nexabot-muse2",
+] as const;
+
+export const EXPLORER_IMAGE_FALLBACK_CHAIN = [
+  "image-reference",
+  "image-nexabot-muse2",
+] as const;
+
 export const DEFAULT_VIDEO_DRAFT_PRIORITY = [
   "video-preview-4s",
   "video-happywan-draft",
   "video-omni-flash",
   "video-wan-standard",
+  "video-nexabot-omni",
+  "video-nexabot-muse2",
   "video-veo-fast-8s",
   "video-veo-pro-8s",
 ] as const;
@@ -66,6 +82,8 @@ export const DEFAULT_VIDEO_DRAFT_PRIORITY = [
 export const DEFAULT_VIDEO_AUTO_CHUNK_PRIORITY = [
   "video-happywan-draft",
   "video-wan-standard",
+  "video-nexabot-muse2",
+  "video-nexabot-omni",
   "video-omni-flash",
   "video-veo-fast-8s",
   "video-veo-pro-8s",
@@ -84,6 +102,7 @@ export const DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY = [
   "llm-gemini-flash",
   "llm-qwen-max",
   "llm-gemini-pro",
+  "llm-nexabot-chat",
 ] as const;
 
 export const DEFAULT_VISION_LLM_PRIORITY = [
@@ -111,16 +130,16 @@ export const DEFAULT_SUPPORT_LLM_PRIORITY = [
   "llm-gemini-flash",
   "llm-qwen-max",
   "llm-gemini-pro",
+  "llm-nexabot-chat",
 ] as const;
 
 export function buildProviderAvailabilityMap(
   configs: ReadonlyArray<{ provider: ActiveAiProvider; enabled: boolean }>,
 ): ProviderAvailabilityMap {
-  const map: ProviderAvailabilityMap = {
-    elevenlabs: true,
-    vertex: true,
-    alibaba: true,
-  };
+  const map = {} as ProviderAvailabilityMap;
+  for (const provider of activeAiProviders) {
+    map[provider] = defaultProviderSeed(provider).enabled;
+  }
   for (const cfg of configs) {
     map[cfg.provider] = cfg.enabled;
   }
@@ -162,37 +181,68 @@ export async function assertProviderEnabled(
 }
 
 /**
- * Applies automatic Explorer video fallback (Option B):
- * When Google Vertex AI is disabled while Alibaba Cloud is enabled, any plan that
- * includes `video-preview-4s` (Vertex) and `standardVideo: true` automatically receives
- * `video-happywan-draft` (Alibaba 480p @ 10 cr/s) inheriting `video-preview-4s`'s monthly cap
- * if not already explicitly allowed.
+ * Applies automatic Explorer video & image fallbacks across all active providers:
+ * 1. Video: When Google Vertex AI is disabled, any plan containing `video-preview-4s`
+ *    with `standardVideo: true` receives the first enabled fallback in
+ *    `EXPLORER_VIDEO_FALLBACK_CHAIN` (`video-happywan-draft` -> `video-nexabot-omni` -> `video-nexabot-muse2`),
+ *    inheriting `video-preview-4s`'s monthly cap so toggling providers cannot double-dip.
+ * 2. Image: When Alibaba Cloud is disabled and a plan with `aiImageGeneration: true` has
+ *    no remaining enabled image models, it automatically receives the first enabled fallback
+ *    in `EXPLORER_IMAGE_FALLBACK_CHAIN` (`image-reference` -> `image-nexabot-muse2`).
  */
 export function applyProviderFallbacksToPlanLimits(
   limits: PlanLimits,
   availability: ProviderAvailabilityMap,
 ): PlanLimits {
+  let nextAllowed = limits.allowedModelCodes;
+  let nextCaps = limits.modelMonthlyCaps ?? {};
+  let changed = false;
+
   if (
-    availability.vertex
-    || !availability.alibaba
-    || !limits.standardVideo
-    || !limits.allowedModelCodes.includes("video-preview-4s")
-    || limits.allowedModelCodes.includes(EXPLORER_FALLBACK_VIDEO_MODEL)
+    !availability.vertex
+    && limits.standardVideo
+    && nextAllowed.includes("video-preview-4s")
   ) {
-    return limits;
+    const hasAnyActiveVideo = nextAllowed.some((code) => {
+      const reg = getModelRegistryEntry(code);
+      return reg?.kind === "video" && reg.code !== "video-lipsync" && Boolean(availability[reg.provider]);
+    });
+    if (!hasAnyActiveVideo) {
+      const fallbackVideo = EXPLORER_VIDEO_FALLBACK_CHAIN.find((code) => {
+        const reg = getModelRegistryEntry(code);
+        return Boolean(reg && availability[reg.provider]);
+      });
+      if (fallbackVideo && !nextAllowed.includes(fallbackVideo)) {
+        nextAllowed = [...nextAllowed, fallbackVideo];
+        if (typeof nextCaps["video-preview-4s"] === "number" && nextCaps[fallbackVideo] === undefined) {
+          nextCaps = { ...nextCaps, [fallbackVideo]: nextCaps["video-preview-4s"] };
+        }
+        changed = true;
+      }
+    }
   }
 
-  const nextCaps = { ...(limits.modelMonthlyCaps ?? {}) };
-  if (
-    typeof nextCaps["video-preview-4s"] === "number"
-    && nextCaps[EXPLORER_FALLBACK_VIDEO_MODEL] === undefined
-  ) {
-    nextCaps[EXPLORER_FALLBACK_VIDEO_MODEL] = nextCaps["video-preview-4s"];
+  if (limits.aiImageGeneration) {
+    const hasAnyActiveImage = nextAllowed.some((code) => {
+      const reg = getModelRegistryEntry(code);
+      return reg?.kind === "image" && Boolean(availability[reg.provider]);
+    });
+    if (!hasAnyActiveImage) {
+      const fallbackImage = EXPLORER_IMAGE_FALLBACK_CHAIN.find((code) => {
+        const reg = getModelRegistryEntry(code);
+        return Boolean(reg && availability[reg.provider]);
+      });
+      if (fallbackImage && !nextAllowed.includes(fallbackImage)) {
+        nextAllowed = [...nextAllowed, fallbackImage];
+        changed = true;
+      }
+    }
   }
 
+  if (!changed) return limits;
   return {
     ...limits,
-    allowedModelCodes: [...limits.allowedModelCodes, EXPLORER_FALLBACK_VIDEO_MODEL],
+    allowedModelCodes: nextAllowed,
     modelMonthlyCaps: nextCaps,
   };
 }
@@ -211,11 +261,12 @@ export function isExplorerFallbackVideoActive(
   modelCode: string,
   availability: ProviderAvailabilityMap,
 ): boolean {
-  return (
-    modelCode === EXPLORER_FALLBACK_VIDEO_MODEL
-    && !availability.vertex
-    && availability.alibaba
-  );
+  if (availability.vertex) return false;
+  const activeFallback = EXPLORER_VIDEO_FALLBACK_CHAIN.find((code) => {
+    const reg = getModelRegistryEntry(code);
+    return Boolean(reg && availability[reg.provider]);
+  });
+  return activeFallback === modelCode;
 }
 
 /**
@@ -354,6 +405,8 @@ export function computeAiCapabilityFlags(
     video: genericVideo,
     llm: hasLlm,
     audio: hasAny((m) => m.kind === "audio" && m.code !== "audio-scribe"),
+    sfx: hasAny((m) => m.kind === "audio" && m.capabilities?.audioCategory === "sfx"),
+    music: hasAny((m) => m.kind === "audio" && m.capabilities?.audioCategory === "music" && !m.capabilities?.requiresVideoInput),
     maskInpaint: hasAny((m) => m.kind === "image" && Boolean(m.capabilities?.supportsMaskInpaint)),
     lipSync: hasAny((m) => m.code === "video-lipsync"),
     autoCaption: hasAny((m) => m.code === "audio-scribe"),
@@ -361,11 +414,16 @@ export function computeAiCapabilityFlags(
     dialogueTts: hasAny(
       (m) =>
         m.kind === "audio"
-        && (m.capabilities?.operation === "tts"
+        && m.code !== "audio-voice-design"
+        && !m.capabilities?.requiresAudioInput
+        && (m.capabilities?.audioCategory === "voice"
+          || m.capabilities?.operation === "tts"
+          || m.capabilities?.operation === "nexabot_voice"
           || m.code === "voice-en"
           || m.code === "voice-id"
           || m.code === "voice-flash"
-          || m.code === "voice-v3"),
+          || m.code === "voice-v3"
+          || m.code === "voice-nexabot"),
     ),
     dialogueBatch: hasAny((m) => m.code === "audio-dialogue"),
     audioIsolation: hasAny((m) => m.code === "audio-isolation"),
@@ -382,8 +440,8 @@ export function listEffectiveModelCodesForPlan(
 }
 
 /**
- * Prevents Explorer users from double-dipping the 1/month preview video cap when toggling Vertex OFF/ON
- * between `video-preview-4s` and its Alibaba fallback `video-happywan-draft`.
+ * Prevents Explorer users from double-dipping the 1/month preview video cap when toggling providers
+ * between `video-preview-4s` and any active fallback in `EXPLORER_VIDEO_FALLBACK_CHAIN`.
  */
 export function resolveEffectiveModelMonthlyUsage(
   modelCode: string,
@@ -394,17 +452,13 @@ export function resolveEffectiveModelMonthlyUsage(
   const previewCap = limits.modelMonthlyCaps?.["video-preview-4s"];
   if (typeof previewCap !== "number") return direct;
 
-  if (
-    (modelCode === "video-preview-4s" || modelCode === EXPLORER_FALLBACK_VIDEO_MODEL)
-    && limits.modelMonthlyCaps?.[EXPLORER_FALLBACK_VIDEO_MODEL] === previewCap
-  ) {
-    return (usageMap.get("video-preview-4s") ?? 0) + (usageMap.get(EXPLORER_FALLBACK_VIDEO_MODEL) ?? 0);
-  }
-  if (
+  const sharedGroup: readonly string[] = ["video-preview-4s", ...EXPLORER_VIDEO_FALLBACK_CHAIN];
+  if (!sharedGroup.includes(modelCode)) return direct;
+
+  const modelSharesCap =
     modelCode === "video-preview-4s"
-    && !limits.allowedModelCodes.includes(EXPLORER_FALLBACK_VIDEO_MODEL)
-  ) {
-    return (usageMap.get("video-preview-4s") ?? 0) + (usageMap.get(EXPLORER_FALLBACK_VIDEO_MODEL) ?? 0);
-  }
-  return direct;
+    || limits.modelMonthlyCaps?.[modelCode] === previewCap;
+  if (!modelSharesCap) return direct;
+
+  return sharedGroup.reduce((sum, code) => sum + (usageMap.get(code) ?? 0), 0);
 }

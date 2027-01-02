@@ -1,7 +1,16 @@
 import { z } from "zod";
 import { ApiError } from "@/lib/api-error";
 import type { McpAuthContext } from "./tokens";
+import { mcpPrompts, type McpPromptDefinition } from "./prompts";
 import { mcpResources, mcpTools, type McpResourceDefinition, type McpToolDefinition } from "./tools";
+import {
+  isMcpRichToolResult,
+  mcpRichResult,
+  type McpRichToolResult,
+  type McpToolContentBlock,
+} from "./types";
+
+export { mcpRichResult, type McpRichToolResult, type McpToolContentBlock };
 
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 
@@ -30,6 +39,7 @@ export async function dispatchMcpMessage(
   ctx: McpAuthContext,
   tools: readonly McpToolDefinition[] = mcpTools,
   resources: readonly McpResourceDefinition[] = mcpResources,
+  prompts: readonly McpPromptDefinition[] = mcpPrompts,
 ): Promise<JsonRpcResponse | null> {
   const parsed = jsonRpcRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -54,6 +64,7 @@ export async function dispatchMcpMessage(
           capabilities: {
             tools: { listChanged: false },
             resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false },
           },
         },
       };
@@ -81,11 +92,14 @@ export async function dispatchMcpMessage(
       if (!tool) return jsonRpcError(responseId, -32602, `Unknown tool: ${name}`);
       try {
         const result = await tool.run(ctx, params?.arguments ?? {});
+        const content: McpToolContentBlock[] = isMcpRichToolResult(result)
+          ? [...result.__mcpContent]
+          : [{ type: "text", text: JSON.stringify(result) }];
         return {
           jsonrpc: "2.0",
           id: responseId,
           result: {
-            content: [{ type: "text", text: JSON.stringify(result) }],
+            content,
             isError: false,
           },
         };
@@ -143,6 +157,61 @@ export async function dispatchMcpMessage(
           },
         };
       } catch (error) {
+        if (error instanceof ApiError) {
+          return jsonRpcError(responseId, -32001, error.code);
+        }
+        return jsonRpcError(responseId, -32603, "Internal error");
+      }
+    }
+
+    case "prompts/list":
+      return {
+        jsonrpc: "2.0",
+        id: responseId,
+        result: {
+          prompts: prompts.map(({ name, description, arguments: promptArgs }) => ({
+            name,
+            description,
+            arguments: promptArgs,
+          })),
+        },
+      };
+
+    case "prompts/get": {
+      const name = typeof params?.name === "string" ? params.name : "";
+      if (!name) return jsonRpcError(responseId, -32602, "Invalid params: missing prompt name");
+      const promptDef = prompts.find((item) => item.name === name);
+      if (!promptDef) return jsonRpcError(responseId, -32602, `Unknown prompt: ${name}`);
+      const rawArgsParse = z.record(z.string(), z.string()).default({}).safeParse(params?.arguments ?? {});
+      if (!rawArgsParse.success) {
+        return jsonRpcError(
+          responseId,
+          -32602,
+          "Invalid prompt arguments",
+          rawArgsParse.error.issues.map((i) => ({ path: i.path, message: i.message })),
+        );
+      }
+      for (const argSpec of promptDef.arguments) {
+        if (argSpec.required && !rawArgsParse.data[argSpec.name]?.trim()) {
+          return jsonRpcError(responseId, -32602, `Missing required prompt argument: ${argSpec.name}`);
+        }
+      }
+      try {
+        const rendered = await promptDef.get(ctx, rawArgsParse.data);
+        return {
+          jsonrpc: "2.0",
+          id: responseId,
+          result: rendered,
+        };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          return jsonRpcError(
+            responseId,
+            -32602,
+            "Invalid prompt arguments",
+            error.issues.map((i) => ({ path: i.path, message: i.message })),
+          );
+        }
         if (error instanceof ApiError) {
           return jsonRpcError(responseId, -32001, error.code);
         }

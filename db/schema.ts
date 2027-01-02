@@ -1712,6 +1712,8 @@ export type ProviderEndpointConfig = {
   // ElevenLabs
   dataResidency?: "global" | "eu" | "in";
   webhookEnabled?: boolean;
+  // NexaBot
+  nexabotPlanMode?: "auto" | "credits" | "api_unlimited" | "muse_api_unlimited";
 };
 
 export type ProviderCredentialMetadata = {
@@ -1720,6 +1722,10 @@ export type ProviderCredentialMetadata = {
   clientEmailMasked?: string;
   privateKeyIdPrefix?: string;
   region?: string;
+  nexabotRegularCredit?: number;
+  nexabotPremiumCredit?: number;
+  nexabotMuseApiUnlimitedActive?: boolean;
+  nexabotMuseApiParallel?: number;
 };
 
 export const aiProviderConfigs = pgTable("ai_provider_configs", {
@@ -1737,7 +1743,7 @@ export const aiProviderConfigs = pgTable("ai_provider_configs", {
   updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 }, (table) => [
-  check("ai_provider_configs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("ai_provider_configs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')`),
   check("ai_provider_configs_billing_check", sql`${table.billingMode} IN ('credit_pool', 'postpaid')`),
   check(
     "ai_provider_configs_budget_check",
@@ -1775,7 +1781,7 @@ export const providerApiKeys = pgTable("provider_api_keys", {
 }, (table) => [
   index("provider_api_keys_priority_idx").on(table.provider, table.enabled, table.priority, table.createdAt),
   uniqueIndex("provider_api_keys_single_active_idx").on(table.provider).where(sql`${table.isActivePointer} = true`),
-  check("provider_api_keys_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("provider_api_keys_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot')`),
   check("provider_api_keys_type_check", sql`${table.credentialType} IN ('api_key', 'gcp_service_account_json', 'gcp_wif_json')`),
   check("provider_api_keys_priority_check", sql`${table.priority} >= 0`),
   check("provider_api_keys_errors_check", sql`${table.consecutiveErrors} >= 0`),
@@ -1802,7 +1808,7 @@ export const aiProviderSpendLedger = pgTable("ai_provider_spend_ledger", {
   index("ai_provider_spend_job_idx").on(table.jobId),
   index("ai_provider_spend_active_idx").on(table.provider, table.status, table.createdAt)
     .where(sql`${table.status} IN ('RESERVED', 'COMMITTED')`),
-  check("ai_provider_spend_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'mock')`),
+  check("ai_provider_spend_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'nexabot', 'mock')`),
   check("ai_provider_spend_status_check", sql`${table.status} IN ('RESERVED', 'COMMITTED', 'RELEASED')`),
   check(
     "ai_provider_spend_amounts_check",

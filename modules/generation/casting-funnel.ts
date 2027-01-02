@@ -22,6 +22,7 @@ import {
 } from "@/modules/generation/budget";
 import { selectCharacterImageModel } from "@/modules/generation/character-slot";
 import { moderateContent, ModerationError } from "@/modules/generation/moderation";
+import { isLlmSupportedProvider } from "@/modules/generation/model-registry";
 import {
   DEFAULT_VISION_LLM_PRIORITY,
   resolveAvailableModel,
@@ -505,10 +506,10 @@ export async function translateStoryboardSketchToShots(
   const visionModel = await resolveAvailableModel(db, {
     kind: "llm",
     preferredCodes: DEFAULT_VISION_LLM_PRIORITY,
-    predicate: (m) => m.capabilities.supportsVision !== false,
+    predicate: (m) => m.capabilities.supportsVision === true,
     ignoreGenerationOff: true,
   });
-  if (!visionModel || (visionModel.provider !== "vertex" && visionModel.provider !== "alibaba")) {
+  if (!visionModel || !isLlmSupportedProvider(visionModel.provider)) {
     throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
   }
 

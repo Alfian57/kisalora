@@ -30,18 +30,24 @@ type VoiceOption = { id: string; label: string; group: "project" | "curated" };
 
 const DEFAULT_SPEAKER_VOICES = ["Rachel", "Adam", "Bella", "Antoni", "Elli", "Josh", "Charlotte", "Sam"] as const;
 
-const TOOL_MODEL_MAP: Record<AudioToolId, string> = {
-  tts: "voice-v3",
-  dialogue: "audio-dialogue",
-  sfx: "audio-sfx",
-  music: "audio-music",
-  video_to_music: "audio-video-to-music",
-  stem_separation: "audio-stem-separation",
-  audio_isolation: "audio-isolation",
-  voice_changer: "audio-voice-changer",
-  voice_design: "audio-voice-design",
-  dubbing: "audio-dubbing",
+const TOOL_MODEL_CANDIDATES: Record<AudioToolId, readonly string[]> = {
+  tts: ["voice-v3", "voice-en", "voice-id", "voice-flash", "voice-nexabot"],
+  dialogue: ["audio-dialogue"],
+  sfx: ["audio-sfx", "audio-nexabot-sfx"],
+  music: ["audio-music", "audio-nexabot-music"],
+  video_to_music: ["audio-video-to-music"],
+  stem_separation: ["audio-stem-separation"],
+  audio_isolation: ["audio-isolation"],
+  voice_changer: ["audio-voice-changer"],
+  voice_design: ["audio-voice-design"],
+  dubbing: ["audio-dubbing"],
 };
+
+function resolveToolModelCode(toolId: AudioToolId, availableSet: Set<string> | null): string | null {
+  const candidates = TOOL_MODEL_CANDIDATES[toolId];
+  if (!availableSet) return candidates[0] ?? null;
+  return candidates.find((code) => availableSet.has(code)) ?? null;
+}
 
 const quoteSchema = z.object({
   data: z.object({
@@ -93,14 +99,14 @@ export function AudioLabPanel({
   const urlTool = params.get("audioTool") as AudioToolId | null;
   const allowedTool = (id: AudioToolId) =>
     (restrictedMediaAllowed || (id !== "voice_changer" && id !== "dubbing"))
-    && (!availableSet || availableSet.has(TOOL_MODEL_MAP[id]));
+    && resolveToolModelCode(id, availableSet) !== null;
   const allToolIds: readonly AudioToolId[] = [
     "sfx", "music", "dialogue", "tts", "video_to_music",
     "stem_separation", "audio_isolation", "voice_changer", "voice_design", "dubbing",
   ];
   const visibleToolIds = allToolIds.filter((id) => allowedTool(id));
   const fallbackTool: AudioToolId = visibleToolIds[0] ?? "sfx";
-  const validTool = urlTool && urlTool in TOOL_MODEL_MAP && allowedTool(urlTool) ? urlTool : fallbackTool;
+  const validTool = urlTool && urlTool in TOOL_MODEL_CANDIDATES && allowedTool(urlTool) ? urlTool : fallbackTool;
   const [tool, setTool] = useState<AudioToolId>(validTool);
   if ((urlTool && validTool !== tool) || (visibleToolIds.length > 0 && !allowedTool(tool))) {
     setTool(validTool);
@@ -178,7 +184,7 @@ export function AudioLabPanel({
     );
   }
 
-  const modelCode = TOOL_MODEL_MAP[tool];
+  const modelCode = resolveToolModelCode(tool, availableSet) ?? TOOL_MODEL_CANDIDATES[tool][0]!;
   const needsVideo = tool === "video_to_music" || tool === "dubbing";
   const needsAudio = tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer";
   const consentSatisfied = provider !== "live" || consent;

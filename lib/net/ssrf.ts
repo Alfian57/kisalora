@@ -124,6 +124,24 @@ export async function assertSafePublicHttpsUrl(
 }
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const SENSITIVE_REDIRECT_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "x-api-key",
+  "xi-api-key",
+]);
+
+function stripSensitiveHeaders(headers?: Record<string, string>): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!SENSITIVE_REDIRECT_HEADERS.has(key.toLowerCase())) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
 
 export async function fetchSafePublicHttps(
   rawUrl: string,
@@ -138,6 +156,7 @@ export async function fetchSafePublicHttps(
   const resolveDns = options?.resolveDns ?? defaultResolver;
   const maxRedirects = options?.maxRedirects ?? 0;
   let currentUrl = rawUrl;
+  let currentHeaders = options?.headers ? { ...options.headers } : undefined;
 
   for (let attempt = 0; attempt <= maxRedirects; attempt += 1) {
     const { parsed, addresses } = await resolveSafePublicHttpsUrl(currentUrl, allowedHostSuffixes, resolveDns);
@@ -155,7 +174,7 @@ export async function fetchSafePublicHttps(
           path: `${parsed.pathname}${parsed.search}`,
           method: "GET",
           servername: parsed.hostname,
-          headers: options?.headers,
+          headers: currentHeaders,
           signal: options?.signal,
           lookup: (_host, lookupOpts, cb) => {
             if (typeof lookupOpts === "object" && lookupOpts && "all" in lookupOpts && lookupOpts.all) {
@@ -187,7 +206,11 @@ export async function fetchSafePublicHttps(
       if (attempt >= maxRedirects || !location) {
         throw new Error("External URL redirect is not permitted.");
       }
-      currentUrl = new URL(location, parsed).toString();
+      const nextParsed = new URL(location, parsed);
+      if (nextParsed.origin !== parsed.origin) {
+        currentHeaders = stripSensitiveHeaders(currentHeaders);
+      }
+      currentUrl = nextParsed.toString();
       continue;
     }
 

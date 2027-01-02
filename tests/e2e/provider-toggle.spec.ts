@@ -10,10 +10,10 @@ import { createVerifiedAdmin, createVerifiedUser, deleteFixtureUsers, openTestDb
 async function restoreAllProvidersEnabled() {
   const { db, pool } = openTestDb();
   try {
-    for (const provider of ["elevenlabs", "vertex", "alibaba"] as const) {
+    for (const provider of ["elevenlabs", "vertex", "alibaba", "nexabot"] as const) {
       await db
         .update(aiProviderConfigs)
-        .set({ enabled: true, updatedAt: new Date() })
+        .set({ enabled: provider !== "nexabot", updatedAt: new Date() })
         .where(eq(aiProviderConfigs.provider, provider));
     }
   } finally {
@@ -24,6 +24,7 @@ async function restoreAllProvidersEnabled() {
     CacheTag.aiProvider("elevenlabs"),
     CacheTag.aiProvider("vertex"),
     CacheTag.aiProvider("alibaba"),
+    CacheTag.aiProvider("nexabot"),
     CacheTag.aiModels,
     CacheTag.supportSettings,
     CacheTag.plans,

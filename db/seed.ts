@@ -46,9 +46,16 @@ try {
         region: "ap-southeast-1",
         endpointConfig: { region: "ap-southeast-1", endpointMode: "dashscope_intl" },
       },
+      {
+        provider: "nexabot",
+        enabled: false,
+        billingMode: "credit_pool",
+        region: "id",
+        endpointConfig: { nexabotPlanMode: "auto" },
+      },
     ])
     .onConflictDoNothing({ target: aiProviderConfigs.provider });
-  console.log("Default AI provider configs seeded (elevenlabs, vertex, alibaba).");
+  console.log("Default AI provider configs seeded (elevenlabs, vertex, alibaba, nexabot [off]).");
 
   for (const model of modelRegistry) {
     await db

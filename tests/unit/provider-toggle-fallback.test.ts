@@ -41,25 +41,45 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
   const starterLimits = plansCatalog.find((p) => p.code === "starter")!.limits;
   const creatorLimits = plansCatalog.find((p) => p.code === "creator")!.limits;
 
-  it("applies Option B Explorer video fallback across all 8 provider toggle combinations", () => {
+  it("applies Explorer video & image fallback chains across all 16 provider toggle combinations", () => {
     const booleans = [true, false] as const;
     for (const vertex of booleans) {
       for (const alibaba of booleans) {
         for (const elevenlabs of booleans) {
-          const availability: ProviderAvailabilityMap = { vertex, alibaba, elevenlabs };
-          const adjusted = applyProviderFallbacksToPlanLimits(explorerLimits, availability);
-          const shouldFallback = !vertex && alibaba;
+          for (const nexabot of booleans) {
+            const availability: ProviderAvailabilityMap = { vertex, alibaba, elevenlabs, nexabot };
+            const adjusted = applyProviderFallbacksToPlanLimits(explorerLimits, availability);
+            const expectedVideoFallback = !vertex
+              ? (alibaba ? "video-happywan-draft" : nexabot ? "video-nexabot-omni" : null)
+              : null;
 
-          expect(isExplorerFallbackVideoActive(EXPLORER_FALLBACK_VIDEO_MODEL, availability)).toBe(shouldFallback);
-          expect(isExplorerFallbackVideoActive("video-preview-4s", availability)).toBe(false);
-          expect(adjusted.allowedModelCodes.includes(EXPLORER_FALLBACK_VIDEO_MODEL)).toBe(shouldFallback);
-
-          if (shouldFallback) {
-            expect(adjusted.modelMonthlyCaps[EXPLORER_FALLBACK_VIDEO_MODEL]).toBe(
-              explorerLimits.modelMonthlyCaps["video-preview-4s"],
+            expect(isExplorerFallbackVideoActive(EXPLORER_FALLBACK_VIDEO_MODEL, availability)).toBe(
+              expectedVideoFallback === EXPLORER_FALLBACK_VIDEO_MODEL,
             );
-          } else {
-            expect(adjusted.modelMonthlyCaps[EXPLORER_FALLBACK_VIDEO_MODEL]).toBeUndefined();
+            expect(isExplorerFallbackVideoActive("video-nexabot-omni", availability)).toBe(
+              expectedVideoFallback === "video-nexabot-omni",
+            );
+            expect(isExplorerFallbackVideoActive("video-preview-4s", availability)).toBe(false);
+
+            if (expectedVideoFallback) {
+              expect(adjusted.allowedModelCodes).toContain(expectedVideoFallback);
+              expect(adjusted.modelMonthlyCaps[expectedVideoFallback]).toBe(
+                explorerLimits.modelMonthlyCaps["video-preview-4s"],
+              );
+            } else {
+              expect(adjusted.allowedModelCodes).not.toContain(EXPLORER_FALLBACK_VIDEO_MODEL);
+              expect(adjusted.allowedModelCodes).not.toContain("video-nexabot-omni");
+            }
+
+            // Image fallback chain: Alibaba OFF -> Vertex image-reference -> NexaBot image-nexabot-muse2
+            const expectedImageFallback = !alibaba
+              ? (vertex ? "image-reference" : nexabot ? "image-nexabot-muse2" : null)
+              : null;
+            if (expectedImageFallback) {
+              expect(adjusted.allowedModelCodes).toContain(expectedImageFallback);
+            } else {
+              expect(adjusted.allowedModelCodes).not.toContain("image-nexabot-muse2");
+            }
           }
         }
       }
@@ -67,7 +87,7 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
   });
 
   it("preserves custom admin monthly caps on Explorer fallback and never overwrites paid plan caps", () => {
-    const vertexOff: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true };
+    const vertexOff: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true, nexabot: false };
     const customExplorer: PlanLimits = {
       ...explorerLimits,
       modelMonthlyCaps: { "video-preview-4s": 3 },
@@ -91,21 +111,23 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
   });
 
   it("partitions enabled and disabled providers accurately", () => {
-    const split1 = splitProvidersByStatus({ vertex: false, alibaba: true, elevenlabs: true });
-    expect(split1.disabledProviders).toEqual(["vertex"]);
+    const split1 = splitProvidersByStatus({ vertex: false, alibaba: true, elevenlabs: true, nexabot: false });
+    expect([...split1.disabledProviders].sort()).toEqual(["nexabot", "vertex"]);
     expect([...split1.enabledProviders].sort()).toEqual(["alibaba", "elevenlabs"]);
 
-    const split2 = splitProvidersByStatus({ vertex: false, alibaba: false, elevenlabs: false });
+    const split2 = splitProvidersByStatus({ vertex: false, alibaba: false, elevenlabs: false, nexabot: false });
     expect(split2.enabledProviders).toEqual([]);
-    expect([...split2.disabledProviders].sort()).toEqual(["alibaba", "elevenlabs", "vertex"]);
+    expect([...split2.disabledProviders].sort()).toEqual(["alibaba", "elevenlabs", "nexabot", "vertex"]);
   });
 
   it("computes accurate Studio AI capability flags for every outage scenario", () => {
-    const allOn = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: true, elevenlabs: true }));
+    const allOn = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: true, elevenlabs: true, nexabot: false }));
     expect(allOn).toMatchObject({
       image: true,
       video: true,
       audio: true,
+      sfx: true,
+      music: true,
       llm: true,
       visionLlm: true,
       maskInpaint: true,
@@ -119,19 +141,21 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
     });
 
     // Vertex OFF: Alibaba keeps image, video, llm, visionLlm, maskInpaint, promptExpand alive!
-    const vertexOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: false, alibaba: true, elevenlabs: true }));
+    const vertexOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: false, alibaba: true, elevenlabs: true, nexabot: false }));
     expect(vertexOff).toEqual(allOn);
 
     // Alibaba OFF: Vertex keeps image, video, llm, visionLlm, maskInpaint, promptExpand alive!
-    const alibabaOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: false, elevenlabs: true }));
+    const alibabaOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: false, elevenlabs: true, nexabot: false }));
     expect(alibabaOff).toEqual(allOn);
 
-    // ElevenLabs OFF: all audio/voice/lipsync/scribe flags turn false; visual + LLM stay true!
-    const elevenOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: true, elevenlabs: false }));
+    // ElevenLabs OFF (NexaBot OFF): all audio/voice/lipsync/scribe flags turn false; visual + LLM stay true!
+    const elevenOff = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: true, elevenlabs: false, nexabot: false }));
     expect(elevenOff).toEqual({
       image: true,
       video: true,
       audio: false,
+      sfx: false,
+      music: false,
       llm: true,
       visionLlm: true,
       maskInpaint: true,
@@ -144,12 +168,54 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
       promptExpand: true,
     });
 
+    // ElevenLabs OFF + NexaBot ON: NexaBot keeps audio/sfx/music/dialogueTts alive, while ElevenLabs-exclusive features stay false!
+    const elevenOffNexaOn = computeAiCapabilityFlags(mockEffectiveModels({ vertex: true, alibaba: true, elevenlabs: false, nexabot: true }));
+    expect(elevenOffNexaOn).toEqual({
+      image: true,
+      video: true,
+      audio: true,
+      sfx: true,
+      music: true,
+      llm: true,
+      visionLlm: true,
+      maskInpaint: true,
+      lipSync: false,
+      dialogueTts: true,
+      dialogueBatch: false,
+      voiceDesign: false,
+      audioIsolation: false,
+      autoCaption: false,
+      promptExpand: true,
+    });
+
+    // Only NexaBot ON: image/video/audio/sfx/music/llm/promptExpand/dialogueTts stay true, while visionLlm & maskInpaint are strictly false!
+    const onlyNexabot = computeAiCapabilityFlags(mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: false, nexabot: true }));
+    expect(onlyNexabot).toEqual({
+      image: true,
+      video: true,
+      audio: true,
+      sfx: true,
+      music: true,
+      llm: true,
+      visionLlm: false,
+      maskInpaint: false,
+      lipSync: false,
+      dialogueTts: true,
+      dialogueBatch: false,
+      voiceDesign: false,
+      audioIsolation: false,
+      autoCaption: false,
+      promptExpand: true,
+    });
+
     // Both Vertex & Alibaba OFF (only ElevenLabs ON): audio stays true, visual/LLM turn false!
-    const onlyEleven = computeAiCapabilityFlags(mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: true }));
+    const onlyEleven = computeAiCapabilityFlags(mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: true, nexabot: false }));
     expect(onlyEleven).toMatchObject({
       image: false,
       video: false,
       audio: true,
+      sfx: true,
+      music: true,
       llm: false,
       visionLlm: false,
       maskInpaint: false,
@@ -162,7 +228,7 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
       promptExpand: false,
     });
 
-    // ALL 3 OFF: every single flag is false
+    // ALL 4 OFF: every single flag is false
     const allOff = computeAiCapabilityFlags([]);
     for (const value of Object.values(allOff)) {
       expect(value).toBe(false);
@@ -170,12 +236,13 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
   });
 
   it("selects cross-provider fallback models cleanly across video, mask-inpaint, vision LLM, and support LLM", () => {
-    const vertexOffModels = mockEffectiveModels({ vertex: false, alibaba: true, elevenlabs: true });
-    const alibabaOffModels = mockEffectiveModels({ vertex: true, alibaba: false, elevenlabs: true });
+    const vertexOffModels = mockEffectiveModels({ vertex: false, alibaba: true, elevenlabs: true, nexabot: false });
+    const alibabaOffModels = mockEffectiveModels({ vertex: true, alibaba: false, elevenlabs: true, nexabot: false });
     const adjustedExplorer = applyProviderFallbacksToPlanLimits(explorerLimits, {
       vertex: false,
       alibaba: true,
       elevenlabs: true,
+      nexabot: false,
     });
 
     // Draft video falls back from Vertex video-preview-4s to Alibaba video-happywan-draft for Explorer
@@ -225,7 +292,7 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
     expect(supportAlibabaOff?.code).toBe("llm-gemini-flash-lite");
 
     // Video picker never leaks video-lipsync even when both Vertex & Alibaba are off
-    const onlyElevenModels = mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: true });
+    const onlyElevenModels = mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: true, nexabot: false });
     const noVideo = selectModelFromList(onlyElevenModels, {
       kind: "video",
       allowedModelCodes: creatorLimits.allowedModelCodes,
@@ -233,10 +300,26 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
       predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
     });
     expect(noVideo).toBeNull();
+
+    // Only NexaBot ON: Prompt Expander & Support Chat fall back to llm-nexabot-chat, Vision LLM stays null (strict supportsVision)
+    const onlyNexabotModels = mockEffectiveModels({ vertex: false, alibaba: false, elevenlabs: false, nexabot: true });
+    expect(
+      selectModelFromList(onlyNexabotModels, {
+        kind: "llm",
+        preferredCodes: DEFAULT_SUPPORT_LLM_PRIORITY,
+      })?.code,
+    ).toBe("llm-nexabot-chat");
+    expect(
+      selectModelFromList(onlyNexabotModels, {
+        kind: "llm",
+        preferredCodes: DEFAULT_VISION_LLM_PRIORITY,
+        predicate: (m) => m.capabilities.supportsVision === true,
+      }),
+    ).toBeNull();
   });
 
-  it("shares Explorer 1/mo preview-video cap across Vertex <-> Alibaba fallback toggles without affecting paid plans", () => {
-    const vertexOff: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true };
+  it("shares Explorer 1/mo preview-video cap across Vertex <-> Alibaba <-> NexaBot fallback toggles without affecting paid plans", () => {
+    const vertexOff: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true, nexabot: false };
     const adjustedExplorer = applyProviderFallbacksToPlanLimits(explorerLimits, vertexOff);
 
     // Used 1 Veo preview while Vertex was ON -> toggling Vertex OFF counts it against video-happywan-draft too!
@@ -247,14 +330,23 @@ describe("AI provider toggle & cross-provider fallback helpers", () => {
     const usedFallback = new Map([[EXPLORER_FALLBACK_VIDEO_MODEL, 1]]);
     expect(resolveEffectiveModelMonthlyUsage("video-preview-4s", explorerLimits, usedFallback)).toBe(1);
 
+    // Used 1 Veo preview -> Vertex+Alibaba OFF + NexaBot ON counts it against video-nexabot-omni too!
+    const onlyNexaExplorer = applyProviderFallbacksToPlanLimits(explorerLimits, {
+      vertex: false,
+      alibaba: false,
+      elevenlabs: false,
+      nexabot: true,
+    });
+    expect(resolveEffectiveModelMonthlyUsage("video-nexabot-omni", onlyNexaExplorer, usedVeo)).toBe(1);
+
     // Paid Starter plan has no preview cap -> counts each model independently
     expect(resolveEffectiveModelMonthlyUsage(EXPLORER_FALLBACK_VIDEO_MODEL, starterLimits, usedVeo)).toBe(0);
   });
 
   it("computes dynamic active model counts per plan accurately as providers toggle", () => {
-    const allOnAvail: ProviderAvailabilityMap = { vertex: true, alibaba: true, elevenlabs: true };
-    const vertexOffAvail: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true };
-    const allOffAvail: ProviderAvailabilityMap = { vertex: false, alibaba: false, elevenlabs: false };
+    const allOnAvail: ProviderAvailabilityMap = { vertex: true, alibaba: true, elevenlabs: true, nexabot: false };
+    const vertexOffAvail: ProviderAvailabilityMap = { vertex: false, alibaba: true, elevenlabs: true, nexabot: false };
+    const allOffAvail: ProviderAvailabilityMap = { vertex: false, alibaba: false, elevenlabs: false, nexabot: false };
 
     const allOnSet = new Set(mockEffectiveModels(allOnAvail).map((m) => m.code));
     const vertexOffSet = new Set(mockEffectiveModels(vertexOffAvail).map((m) => m.code));

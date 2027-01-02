@@ -694,14 +694,18 @@ export async function quoteDialogueAudio(
   }
 
   const preferredTtsCodes = resolvedLanguage === "id"
-    ? (["voice-id", "voice-flash", "voice-v3", "voice-en"] as const)
-    : (["voice-en", "voice-flash", "voice-v3", "voice-id"] as const);
+    ? (["voice-id", "voice-flash", "voice-v3", "voice-en", "voice-nexabot"] as const)
+    : (["voice-en", "voice-flash", "voice-v3", "voice-id", "voice-nexabot"] as const);
   const resolvedTts = await resolveAvailableModel(db, {
     kind: "audio",
     preferredCodes: preferredTtsCodes,
-    predicate: (m) => m.capabilities.operation === "tts",
+    predicate: (m) =>
+      m.capabilities.operation === "tts" || m.capabilities.operation === "nexabot_voice",
   });
-  const modelCode = resolvedTts?.code ?? (resolvedLanguage === "id" ? "voice-id" : "voice-en");
+  if (!resolvedTts) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+  const modelCode = resolvedTts.code;
   const quote = await createQuote(db, ownerId, {
     universeId,
     shotId: line.shotId,

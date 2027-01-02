@@ -6,6 +6,10 @@ import { useLocale } from "next-intl";
 import { useEffect, useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import {
+  getProviderDisplayName,
+  type ActiveAiProvider,
+} from "@/modules/generation/model-registry";
 import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import {
   CULTURAL_GROUNDING_CATALOG,
@@ -66,6 +70,29 @@ export function CharacterDirectorTools({
   const [lockedModelCode, setLockedModelCode] = useState<string>(
     creativeConfig?.imageEngineLock?.lockedModelCode ?? "",
   );
+  const [activeImageModels, setActiveImageModels] = useState<
+    Array<{ code: string; displayName: string; provider: string }>
+  >([]);
+  const [imageModelsLoaded, setImageModelsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (openTool !== "engineLock" || imageModelsLoaded) return;
+    let active = true;
+    fetch(`/api/v1/ai/models?universeId=${encodeURIComponent(universeId)}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { data?: { groups?: { image?: Array<{ code: string; displayName: string; provider: string }> } } } | null) => {
+        if (!active) return;
+        const list = json?.data?.groups?.image ?? [];
+        setActiveImageModels(list);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setImageModelsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [openTool, imageModelsLoaded, universeId]);
   const [colorGrainProfile, setColorGrainProfile] = useState<string>(
     creativeConfig?.imageEngineLock?.colorGrainProfile ?? "",
   );
@@ -390,10 +417,11 @@ export function CharacterDirectorTools({
     setBusy("engineLock");
     try {
       const enabled = Boolean(lockedModelCode);
-      const lockedProvider: "vertex" | "alibaba" | null = lockedModelCode.startsWith("image-reference") || lockedModelCode.startsWith("image-nano")
-        ? "vertex"
-        : lockedModelCode
-          ? "alibaba"
+      const matchedModel = activeImageModels.find((m) => m.code === lockedModelCode);
+      const candidateProvider = matchedModel?.provider ?? creativeConfig?.imageEngineLock?.lockedProvider ?? null;
+      const lockedProvider: ActiveAiProvider | null =
+        enabled && (candidateProvider === "vertex" || candidateProvider === "alibaba" || candidateProvider === "nexabot" || candidateProvider === "elevenlabs")
+          ? candidateProvider
           : null;
       const parsedLexicon = lexiconText
         .split("\n")
@@ -547,7 +575,7 @@ export function CharacterDirectorTools({
       {openTool && provider === "live" && (
         <label className={css.sheetCheckbox}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Setuju pemrosesan AI eksternal (ElevenLabs / Vertex AI / Alibaba)." : "Accept external AI processing (ElevenLabs / Vertex AI / Alibaba)."}</span>
+          <span>{isId ? "Setuju pemrosesan AI eksternal (ElevenLabs / Vertex AI / Alibaba / NexaBot)." : "Accept external AI processing (ElevenLabs / Vertex AI / Alibaba / NexaBot)."}</span>
         </label>
       )}
 
@@ -562,12 +590,25 @@ export function CharacterDirectorTools({
             <FieldCaption>{isId ? "Model Gambar Terkunci" : "Locked Image Model"}</FieldCaption>
             <select value={lockedModelCode} onChange={(e) => setLockedModelCode(e.target.value)}>
               <option value="">{isId ? "Tidak dikunci (bebas)" : "Unlocked (any model)"}</option>
-              <option value="image-reference">{"Nano Banana 2.1 (Vertex · Ref)"}</option>
-              <option value="image-nano-banana-3">{"Nano Banana 3 (Vertex · Studio)"}</option>
-              <option value="image-wan-standard">{"Wan 2.7 Image (Alibaba · 2K)"}</option>
-              <option value="image-wan-pro">{"Wan 2.7 Image Pro (Alibaba · 4K)"}</option>
+              {lockedModelCode && imageModelsLoaded && !activeImageModels.some((m) => m.code === lockedModelCode) && (
+                <option value={lockedModelCode}>
+                  {`${lockedModelCode} (${isId ? "Provider Nonaktif" : "Provider Off"})`}
+                </option>
+              )}
+              {activeImageModels.map((model) => (
+                <option key={model.code} value={model.code}>
+                  {`${model.displayName} (${getProviderDisplayName(model.provider, { short: true })})`}
+                </option>
+              ))}
             </select>
           </label>
+          {lockedModelCode && imageModelsLoaded && !activeImageModels.some((m) => m.code === lockedModelCode) && (
+            <small className={css.directorHint} role="status">
+              {isId
+                ? "Model yang sebelumnya dikunci sedang nonaktif karena provider-nya dimatikan Admin. Anda dapat memilih model aktif lain atau membebaskan kunci."
+                : "The previously locked model is unavailable because its provider is disabled by Admin. Choose another active model or clear the lock."}
+            </small>
+          )}
           <label className="studioField">
             <FieldCaption>{isId ? "Profil Warna & Grain Film (opsional)" : "Color & Film Grain Profile (optional)"}</FieldCaption>
             <input

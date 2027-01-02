@@ -150,7 +150,11 @@ export function McpStudioClient({
     <div className={css.page}>
       <StudioHubHeader
         title={isId ? "Setup MCP" : "MCP Setup"}
-        description={isId ? "Hubungkan AI agent ke ruang kerja Kisalora." : "Connect your AI agent to your Kisalora workspace."}
+        description={
+          isId
+            ? "Hubungkan AI agent ke ruang kerja Kisalora. LLM agent Anda dipakai langsung untuk merencanakan adegan & prompt (0 kredit); kredit Kisalora khusus untuk generate media."
+            : "Connect your AI agent to Kisalora. Your own agent's LLM handles scene planning & prompt craft at 0 credits, saving Kisalora credits strictly for media generation."
+        }
         actions={<button type="button" className={workspace.primary} aria-haspopup="dialog" onClick={() => setCreateOpen(true)}>
           <Icon name="plus" size={15} />{isId ? "Buat token" : "Create token"}
         </button>}
@@ -320,6 +324,11 @@ export function McpStudioClient({
       <StudioActionDialog open={helpOpen} onClose={() => setHelpOpen(false)} title={isId ? "Petunjuk konfigurasi" : "Configuration instructions"} description={activeAgent.name}>
         <div className={workspace.section}>
           <p className={workspace.cardText}>{isId ? activeAgent.hintId : activeAgent.hintEn}</p>
+          <p className={workspace.cardText}>
+            {isId
+              ? "Mode Bring Your Own Brain (BYOB): gunakan MCP prompts bawaan (`kisalora_director_workflow`, `kisalora_scene_planner`, `kisalora_prompt_craft`) serta tool `get_grounded_creative_context` + `commit_authored_scene` (0 kredit) agar LLM milik Anda yang berpikir tanpa memanggil LLM server Kisalora."
+              : "Bring Your Own Brain (BYOB) mode: use built-in MCP prompts (`kisalora_director_workflow`, `kisalora_scene_planner`, `kisalora_prompt_craft`) plus `get_grounded_creative_context` + `commit_authored_scene` (0 credits) so your own LLM handles creative thinking with zero server LLM calls."}
+          </p>
           <p className={workspace.cardText}>{isId ? "Token terpilih akan dipakai saat menyalin konfigurasi. Tanpa token siap pakai, ganti PERSONAL_TOKEN secara manual." : "The selected token is used when copying. Without a usable token, replace PERSONAL_TOKEN manually."}</p>
         </div>
         <div className={dialogStyles.actions}>

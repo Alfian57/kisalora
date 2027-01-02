@@ -105,9 +105,9 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
     expect(maskSecretKey(rawKey)).toBe("sk_ele...cdef");
   });
 
-  it("contains zero fal.ai or OpenRouter models, maps all 33 models to 3 active providers within cost ceiling, and resolves model brands", () => {
-    expect(modelRegistry).toHaveLength(33);
-    const activeProviders = new Set(["elevenlabs", "vertex", "alibaba"]);
+  it("contains zero fal.ai or OpenRouter models, maps all 40 models to 4 active providers within cost ceiling, and resolves model brands", () => {
+    expect(modelRegistry).toHaveLength(40);
+    const activeProviders = new Set(["elevenlabs", "vertex", "alibaba", "nexabot"]);
     for (const model of modelRegistry) {
       expect(activeProviders.has(model.provider)).toBe(true);
       expect(model.endpoint).not.toContain("fal-ai/");
@@ -155,6 +155,7 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
     expect(getModelBrand("video-preview-4s", "veo-3.1-lite-generate-001").id).toBe("google");
     expect(getModelBrand("video-wan-standard", "wan2.7-i2v").id).toBe("alibaba");
     expect(getModelBrand("audio-music", "elevenlabs/music/music_v2_5").id).toBe("elevenlabs");
+    expect(getModelBrand("video-nexabot-muse2", "nexabot/nexavids").id).toBe("nexabot");
   });
 
   it("verifies ElevenLabs HMAC-SHA256 webhook signatures strictly within replay window", () => {

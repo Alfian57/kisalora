@@ -8,11 +8,16 @@ import { sanitizeProviderErrorMessage } from "@/lib/crypto/secrets";
 import { isAdminReauthActive } from "@/lib/auth/admin-reauth";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { getAllProvidersSpendSummary, type ProviderSpendSummary } from "@/modules/generation/budget";
-import { activeAiProviders, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import {
+  activeAiProviders,
+  PROVIDER_DISPLAY_NAMES,
+  type ActiveAiProvider,
+} from "@/modules/generation/model-registry";
 import { testAlibabaConnection } from "@/modules/generation/providers/alibaba";
 import {
   buildAlibabaApiBaseUrl,
   buildElevenLabsApiBaseUrl,
+  buildNexabotApiBaseUrl,
   buildVertexApiBaseUrl,
   listEffectiveProviderConfigs,
   recordProviderHealthCheck,
@@ -25,6 +30,7 @@ import {
   type PublicProviderKey,
 } from "@/modules/generation/providers/key-pool";
 import { getLlmProviderMode } from "@/modules/generation/providers/llm";
+import { checkNexabotKeyCredits, testNexabotConnection } from "@/modules/generation/providers/nexabot";
 import { detectServerAdcHint, testVertexConnection } from "@/modules/generation/providers/vertex-auth";
 
 export const adminAiProviderParamSchema = z.enum(activeAiProviders);
@@ -87,18 +93,15 @@ export type AdminAiProvidersOverview = {
   providers: AdminProviderSnapshot[];
 };
 
-const PROVIDER_DISPLAY_NAMES: Record<ActiveAiProvider, string> = {
-  elevenlabs: "ElevenLabs Creator",
-  vertex: "Google Vertex AI",
-  alibaba: "Alibaba Cloud Model Studio",
-};
-
 function resolvedBaseUrlForConfig(cfg: EffectiveProviderConfig): string {
   if (cfg.provider === "vertex") {
     return buildVertexApiBaseUrl(cfg.endpointConfig.location ?? cfg.region);
   }
   if (cfg.provider === "alibaba") {
     return buildAlibabaApiBaseUrl(cfg.endpointConfig);
+  }
+  if (cfg.provider === "nexabot") {
+    return buildNexabotApiBaseUrl();
   }
   return buildElevenLabsApiBaseUrl(cfg.endpointConfig);
 }
@@ -210,6 +213,16 @@ export async function runAdminProviderConnectionTest(
     return { provider, ...res };
   }
 
+  if (provider === "nexabot") {
+    const res = await testNexabotConnection(db);
+    await recordProviderHealthCheck(db, actorId, "nexabot", {
+      ok: res.ok,
+      status: res.status,
+      error: res.error,
+    });
+    return { provider, ok: res.ok, status: res.status, error: res.error, baseUrl: res.baseUrl };
+  }
+
   const res = await testAlibabaConnection(db);
   await recordProviderHealthCheck(db, actorId, "alibaba", {
     ok: res.ok,
@@ -230,6 +243,17 @@ export async function runAdminProviderKeyCheck(
     return {
       ok: result.ok,
       status: result.ok ? "CONNECTED" : result.errorCode ?? "FAILED",
+      errorCode: result.errorCode,
+      errorMessage: result.errorMessage,
+      key: serializeProviderKey(result.key),
+    };
+  }
+
+  if (provider === "nexabot") {
+    const result = await checkNexabotKeyCredits(db, actorId, keyId);
+    return {
+      ok: result.ok,
+      status: result.status,
       errorCode: result.errorCode,
       errorMessage: result.errorMessage,
       key: serializeProviderKey(result.key),

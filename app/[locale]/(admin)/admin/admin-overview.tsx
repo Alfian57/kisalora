@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import type { adminOperations } from "@/modules/admin/overview";
+import { activeAiProviders, getProviderDisplayName } from "@/modules/generation/model-registry";
 import { Icon, type IconName } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { formatAdminQuantity, formatAdminStorage } from "./admin-format";
@@ -172,13 +173,10 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
           ]}
         >
           <dl className={`${styles.panelFacts} ${styles.providerBreakdownFacts}`}>
-            {(["elevenlabs", "vertex", "alibaba"] as const).map((providerKey) => {
+            {activeAiProviders.map((providerKey) => {
               const p = overview.provider.byProvider[providerKey];
-              const label = providerKey === "elevenlabs"
-                ? "ElevenLabs"
-                : providerKey === "vertex"
-                  ? "Vertex AI"
-                  : "Alibaba Model Studio";
+              if (!p) return null;
+              const label = getProviderDisplayName(providerKey, { short: true });
               const monthTotal = p.monthCommittedMicroUsd + p.monthReservedMicroUsd;
               const todayTotal = p.todayCommittedMicroUsd + p.todayReservedMicroUsd;
               return (

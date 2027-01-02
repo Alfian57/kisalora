@@ -115,7 +115,9 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
               ? "Vertex AI"
               : job.provider === "alibaba"
                 ? "Alibaba Model Studio"
-                : "LLM"} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
+                : job.provider === "nexabot"
+                  ? "NexaBot"
+                  : "LLM"} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
       </p>)}
     </div>}
     {available.length > 0 && <>
